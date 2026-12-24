@@ -114,19 +114,19 @@ const FB={apiKey:"AIzaSyBMr8FVlfFdd-MD7ssz-a9oqwrdDK5pRgo",authDomain:"t2iodenad
 const DB="projects/"+FB.projectId+"/databases/(default)/documents",API="https://firestore.googleapis.com/v1/";
 const docId=()=>party.i+"v"+VER,fk=n=>"k"+[...new TextEncoder().encode(key(n))].map(b=>b.toString(16).padStart(2,"0")).join("");
 const int=n=>({integerValue:String(n)});
-let live=null,polls=0;
+let live=null,polls=0,net="";
 async function req(path,o={},tk){
   const c=new AbortController,x=setTimeout(()=>c.abort(),9000);
   try{const q=await fetch(API+path+(path.includes("?")?"&":"?")+"key="+FB.apiKey,{...o,signal:c.signal,headers:tk?{Authorization:"Bearer "+tk}:{}});
-    if(!q.ok)throw Object.assign(new Error("HTTP "+q.status),{status:q.status});return await q.json()}finally{clearTimeout(x)}
+    if(!q.ok){let m="";try{m=(await q.json()).error.message}catch{}throw Object.assign(new Error("HTTP "+q.status+" "+m.slice(0,300)),{status:q.status})}return await q.json()}finally{clearTimeout(x)}
 }
 /* played = punts d'una jugada acabada d'ara; màxims i sumes els fa el servidor, així dos mòbils no es trepitgen */
 async function push(p,id,played){
-  const g={},mask=["t","v"],tr=[{fieldPath:"darrer",setToServerValue:"REQUEST_TIME"},{fieldPath:"creat",minimum:int(Date.now())}];
+  const g={},mask=["t","v","creat"],tr=[{fieldPath:"darrer",setToServerValue:"REQUEST_TIME"}];
   for(const[n,s,q]of p.g){const k=fk(n);g[k]={mapValue:{fields:{n:{stringValue:n}}}};mask.push(`g.${k}.n`);
     if(s!==null)tr.push({fieldPath:`g.${k}.s`,maximum:int(s)},{fieldPath:`g.${k}.p`,maximum:int(q)})}
   if(played){const k=fk(played.n);tr.push({fieldPath:`g.${k}.j`,increment:int(1)},{fieldPath:`g.${k}.t`,increment:int(played.s)})}
-  await req(DB+":commit",{method:"POST",body:JSON.stringify({writes:[{update:{name:DB+"/partides/"+id,fields:{t:{stringValue:p.t},v:int(VER),g:{mapValue:{fields:g}}}},updateMask:{fieldPaths:mask},updateTransforms:tr}]})});
+  await req(DB+":commit",{method:"POST",body:JSON.stringify({writes:[{update:{name:DB+"/partides/"+id,fields:{t:{stringValue:p.t},v:int(VER),creat:int(Date.now()),g:{mapValue:{fields:g}}}},updateMask:{fieldPaths:mask},updateTransforms:tr}]})});
 }
 function parse(d){
   const f=d.fields||{},num=x=>x?Number(x.integerValue??x.doubleValue??0):0;
@@ -139,8 +139,8 @@ async function sync(write,played){
     if(write)await push(p,id,played);
     const d=parse(await req(DB+"/partides/"+id));if(party!==p)return;
     const before=JSON.stringify(p.g);merge(p,valid({i:p.i,v:VER,t:p.t,g:d.g.map(x=>[x.n,x.s,x.p])})||{});
-    if(JSON.stringify(p.g)!==before){save();live?.()}
-  }catch(e){/* sense connexió: els punts ja són al mòbil i a l'enllaç */}
+    const was=net;net="ok";if(JSON.stringify(p.g)!==before)save();else if(was==="ok")return;live?.()
+  }catch(e){/* els punts ja són al mòbil i a l'enllaç */net=e.status?e.message:"off";live?.()}
 }
 setInterval(()=>{if(party&&live&&!ui.hidden&&!document.hidden&&polls++<60)sync(false)},12000);
 
@@ -265,7 +265,7 @@ function shareScore(){
   whats(`🪵 *${party.t}*\n`+rk.slice(0,10).map((r,i)=>`${medal(i)} ${r[0]}: ${fmt(r[1])}`).join("\n")+`\n\nQui em supera? Tria el teu nom i juga:\n${link()}`);
 }
 /* Classificació que s'actualitza sola */
-function liveRank(){const b=el("div");const f=()=>b.replaceChildren(...[ranking().length?rankList():el("p",{class:"soft"},"Encara no ha jugat ningú."),status()].filter(Boolean));f();return[b,f]}
+function liveRank(){const b=el("div");const f=()=>b.replaceChildren(...[ranking().length?rankList():el("p",{class:"soft"},"Encara no ha jugat ningú."),status(),net?el("p",{class:"soft",style:"margin-top:8px","data-net":net},net==="ok"?"🟢 En directe: s'actualitza sola.":"⚪ Ara no es pot actualitzar en directe. Envia els punts al grup perquè els altres els vegin."):null].filter(Boolean));f();return[b,f]}
 function board(){
   const[b,f]=liveRank();
   show(el("h1",{},"Classificació"),b,
@@ -307,7 +307,7 @@ function results(){
 
 /* ---------- Cançó: síl·laba,temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ----------
    Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final llarg-curt-curt. */
-const VER=4,WEB=8; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
+const VER=4,WEB=9; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
 const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,69 *dal,2,67",
 "*po,1,64 sa,1,64 *rem_,1,67 el_,1,67 *porc_,1,69 en_,1,69 !sal,2,67",
 "*la_,1,64 ga,1,64 *lli,1,67 na_,.5,67 a_,.5,67 *la_,1,69 pas,1,69 *te,1,67 ra,1,67",
