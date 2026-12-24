@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>El Tió de la família</title>
+<title>El Tió de Nadal</title>
 <meta name="description" content="Digues qui ets, segueix el ritme i fes cagar el tió. Qui guanyarà?">
 <meta name="robots" content="noindex,noimageindex">
 <meta name="theme-color" content="#14352b">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="ca_ES">
-<meta property="og:title" content="El Tió de la família">
+<meta property="og:title" content="El Tió de Nadal">
 <meta property="og:description" content="Digues qui ets, segueix el ritme i fes cagar el tió. Qui guanyarà?">
 <meta property="og:url" content="https://pereipilar.github.io/pere-gran/">
 <meta property="og:image" content="https://pereipilar.github.io/pere-gran/og.jpg">
@@ -75,6 +75,7 @@ button.danger{color:var(--redd)}button:disabled{opacity:.5}
 /* ---------- Partida: viatja dins l'enllaç (després del #) i es desa al mòbil ---------- */
 const MAXG=40,$=s=>document.querySelector(s),ui=$("#ui"),cv=$("#c"),g=cv.getContext("2d");
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const nom=s=>{const t=clean(s||"");return!t||t==="El Tió de la família"?"El Tió de Nadal":t};
 const clean=s=>String(s).replace(/[\u0000-\u001f*_~`]/g," ").replace(/\s+/g," ").trim().slice(0,20);
 const key=s=>s.toLocaleLowerCase("ca"),fmt=n=>n.toLocaleString("ca-ES",{useGrouping:"always"});
 let party=null,me=null,draft=null;
@@ -88,7 +89,7 @@ function valid(o){
     const ok=cur&&Number.isFinite(r[1])&&r[1]>=0;
     gs.push([n,ok?Math.min(99999,Math.round(r[1])):null,ok?Math.max(0,Math.min(100,Math.round(+r[2]||0))):0]);
   }
-  return gs.length?{i:o.i,v:VER,t:clean(o.t||"")||"El Tió de la família",g:gs}:null;
+  return gs.length?{i:o.i,v:VER,t:nom(o.t),g:gs}:null;
 }
 function encode(p){
   const b=new TextEncoder().encode(JSON.stringify({i:p.i,v:VER,t:p.t,g:p.g.map(r=>r[1]===null?[r[0]]:r)}));
@@ -130,7 +131,7 @@ async function push(p,id,played){
 }
 function parse(d){
   const f=d.fields||{},num=x=>x?Number(x.integerValue??x.doubleValue??0):0;
-  return{id:d.name.split("/").pop(),t:clean(f.t?.stringValue||"")||"Sense nom",v:num(f.v),creat:num(f.creat),darrer:Date.parse(f.darrer?.timestampValue)||0,
+  return{id:d.name.split("/").pop(),t:nom(f.t?.stringValue),v:num(f.v),creat:num(f.creat),darrer:Date.parse(f.darrer?.timestampValue)||0,
     g:Object.values(f.g?.mapValue?.fields||{}).map(x=>{const q=x.mapValue?.fields||{};return{n:clean(q.n?.stringValue||""),s:q.s?num(q.s):null,p:num(q.p),j:num(q.j),sum:num(q.t)}}).filter(x=>x.n)};
 }
 async function sync(write,played){
@@ -232,7 +233,7 @@ let tt;function toast(s){const t=$("#toast");t.textContent=s;t.hidden=false;clea
 function home(){
   party=me=null;
   const last=store.get("tio-last"),old=last&&valid(store.get("tio:"+last));
-  show(el("h1",{},"Fes cagar el Tió!"),
+  show(el("h1",{},"El Tió de Nadal"),
     el("p",{},"Un joc de ritme per a tota la família. Per jugar amb els altres, obre l'enllaç de la partida que t'han enviat."),
     old?btn("Continua «"+old.t+"»",()=>{party=old;save();join()},"main"):null,
     btn("Assaja sense puntuar",()=>startGame(),old?"":"main"),
@@ -337,7 +338,7 @@ function results(){
 
 /* ---------- Cançó: síl·laba,temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ----------
    Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final llarg-curt-curt. */
-const VER=4,WEB=10; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
+const VER=4,WEB=11; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
 const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,69 *dal,2,67",
 "*po,1,64 sa,1,64 *rem_,1,67 el_,1,67 *porc_,1,69 en_,1,69 !sal,2,67",
 "*la_,1,64 ga,1,64 *lli,1,67 na_,.5,67 a_,.5,67 *la_,1,69 pas,1,69 *te,1,67 ra,1,67",

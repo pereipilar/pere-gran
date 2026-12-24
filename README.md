@@ -1,4 +1,4 @@
-# El Tió de la família
+# El Tió de Nadal
 
 Joc de ritme familiar per fer cagar el tió: https://pereipilar.github.io/pere-gran/
 
