@@ -307,7 +307,7 @@ function results(){
 
 /* ---------- Cançó: síl·laba,temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ----------
    Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final llarg-curt-curt. */
-const VER=4,WEB=7; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
+const VER=4,WEB=8; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
 const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,69 *dal,2,67",
 "*po,1,64 sa,1,64 *rem_,1,67 el_,1,67 *porc_,1,69 en_,1,69 !sal,2,67",
 "*la_,1,64 ga,1,64 *lli,1,67 na_,.5,67 a_,.5,67 *la_,1,69 pas,1,69 *te,1,67 ra,1,67",
@@ -412,8 +412,8 @@ function resize(){
   c.fillStyle="#e9dcc0";c.fillRect(wx+ww/2-3*u,wy,6*u,wh);c.fillRect(wx,wy+wh/2-3*u,ww,6*u);
   // garlanda
   const cols=["#e9ad3c","#d8434a","#f6edcf"];c.strokeStyle="#0f2b22";c.lineWidth=3*u;
-  for(let i=-3;i<3;i++){const x=cx+i*140*u;c.beginPath();c.moveTo(x,H*.1);c.quadraticCurveTo(x+70*u,H*.1+54*u,x+140*u,H*.1);c.stroke();
-    for(let k=1;k<5;k++){const q=k/5,X=x+140*u*q,Y=H*.1+2*q*(1-q)*54*u;c.fillStyle=cols[(k+i+9)%3];c.beginPath();c.ellipse(X,Y+7*u,5*u,8*u,0,0,7);c.fill()}}
+  for(let i=-3;i<3;i++){const x=cx+i*140*u;c.beginPath();c.moveTo(x,127*u);c.quadraticCurveTo(x+70*u,127*u+54*u,x+140*u,127*u);c.stroke();
+    for(let k=1;k<5;k++){const q=k/5,X=x+140*u*q,Y=127*u+2*q*(1-q)*54*u;c.fillStyle=cols[(k+i+9)%3];c.beginPath();c.ellipse(X,Y+7*u,5*u,8*u,0,0,7);c.fill()}}
   // llar de foc
   const fx=Math.min(W-150*u,cx+62*u),fy=fl-190*u,fw=170*u;
   c.fillStyle="#7d4a35";c.fillRect(fx,fy,fw,190*u);
@@ -470,29 +470,31 @@ function frame(ms){
   if(!G)return;
   for(const n of G.hits)if(!n.x&&t>n.t+.16){n.x=2;if(G.combo>=8)G.fx.push({t,w:"Ai!",p:"",c:"#ffab9c"});G.combo=0}
   G.rounds.forEach((r,i)=>{if(t>r.e&&G.popped<=i){G.popped=i+1;poop(t,5+i*5)}});
-  // carril
-  const vis=g.createLinearGradient(0,0,0,ringY);vis.addColorStop(0,"#0a1d1700");vis.addColorStop(.3,"#0a1d17cc");vis.addColorStop(1,"#0a1d17cc");g.fillStyle=vis;rr(g,cx-42*u,0,84*u,ringY+42*u,42*u);g.fill();
+  // carril: les boles surten de sota la lletra
+  const top=26*u+(parseFloat(getComputedStyle(ui).paddingTop)-16||0),ly=top+76*u;
+  const vis=g.createLinearGradient(0,ly,0,ringY);vis.addColorStop(0,"#0a1d17cc");vis.addColorStop(1,"#0a1d17cc");g.fillStyle=vis;rr(g,cx-42*u,ly,84*u,ringY+42*u-ly,[0,0,42*u,42*u]);g.fill();
   tio(t,c);
   const pulse=Math.max(0,1-(t-G.squash)/.2);g.strokeStyle=pulse?"#ffd36b":"#fbf1dc";g.lineWidth=6*u;g.beginPath();g.arc(cx,ringY,(35+pulse*7)*u,0,7);g.stroke();
   for(let i=G.notes.length;i--;){const n=G.notes[i],p=1-(n.t-t)/TRAVEL;if(p<0||n.x===1)continue;
-    const late=t-n.t;if(late>.3)continue;const y=-40*u+(ringY+40*u)*p;g.globalAlpha=late>0?1-late/.3:1;
+    const late=t-n.t;if(late>.3)continue;const y=ly-8*u+(ringY-ly+8*u)*p;g.globalAlpha=late>0?1-late/.3:1;
     if(n.hit){g.fillStyle=n.gold?"#e9ad3c":"#c62a33";g.beginPath();g.arc(cx,y,29*u,0,7);g.fill();g.strokeStyle=n.gold?"#fff3c4":"#fbf1dc";g.lineWidth=3*u;g.stroke();
       text(n.s,cx,y,(n.s.length>3?19:23)*u,n.gold?"#2b1a12":"#fff","Lilita","center",0)}
     else text(n.s,cx,y,15*u,"#cfe6d5","Nunito","center",0);
     g.globalAlpha=1}
+  g.fillStyle="#0c241c";g.fillRect(0,ly-23*u,W,46*u);g.fillStyle="#e9ad3c";g.fillRect(0,ly+23*u,W,2*u);
   // regals
   G.toys=G.toys.filter(o=>t-o.t<2.2);for(const o of G.toys){const d=t-o.t;if(d<0)continue;let x=cx+120*u+(o.vx*d)*u*(W<700?.35:1),y=ty+20*u+(o.vy*d+420*d*d)*u;y=Math.min(y,ty+70*u);g.save();g.globalAlpha=Math.min(1,(2.2-d)*2);g.translate(x,y);g.rotate(o.r*Math.min(d,1));g.font=34*u+"px sans-serif";g.textAlign="center";g.textBaseline="middle";g.fillStyle="#000";g.fillText(o.e,0,0);g.restore()}
   // missatges
   G.fx=G.fx.filter(f=>t-f.t<.7);const f=G.fx[G.fx.length-1];if(f){const d=(t-f.t)/.7;g.globalAlpha=1-d*d;const lx=Math.max(8*u,cx-180*u);text(f.w,lx,ringY-14*u-d*20*u,21*u,f.c,"Lilita","left");if(f.p)text(f.p,lx,ringY+12*u-d*20*u,21*u,f.c,"Lilita","left");g.globalAlpha=1}
   // marcador
-  const top=26*u+(parseFloat(getComputedStyle(ui).paddingTop)-16||0),L=Math.max(14*u,cx-300),R=Math.min(W-14*u,cx+300);
+  const L=Math.max(14*u,cx-300),R=Math.min(W-14*u,cx+300);
   text(fmt(G.score),L,top+6*u,34*u,"#fff","Lilita","left");if(me)text(me,L,top+34*u,15*u,"#f3dfae","Nunito","left",3);
   if(G.combo>1){text("×"+mult(),R,top+6*u,34*u,"#ffd36b","Lilita","right");text(G.combo+" seguits",R,top+34*u,15*u,"#f3dfae","Nunito","right",3)}
   // lletra
   const ln=G.lines.find(l=>t<l.e);if(ln&&t>ln.t-1.2){const s=joinSyl(ln);let z=25*u;g.font=`400 ${z}px Lilita`;const w0=g.measureText(s.map(q=>q[0]).join("")).width;if(w0>W-28)z*=(W-28)/w0;g.font=`400 ${z}px Lilita`;let x=cx-Math.min(w0,W-28)/2;
-    const y=Math.min(H-30*u,ty+142*u);for(const[a,n]of s){const w=g.measureText(a).width;text(a,x,y,z,t>=n.t?"#ffd36b":"#fbf1dc","Lilita","left");x+=w}}
+    const y=ly;for(const[a,n]of s){const w=g.measureText(a).width;text(a,x,y,z,t>=n.t?"#ffd36b":"#fbf1dc","Lilita","left");x+=w}}
   // ronda
-  const r=G.rounds.find(r=>t<r.e);if(r&&t<r.t+1.7&&t>r.t-1.2)text(["Primera ronda","Més de pressa!","A tota castanya!"][r.n-1],cx,H*.3,40*u,"#ffd36b","Lilita","center",8);
+  const r=G.rounds.find(r=>t<r.e);if(r&&t<r.t+1.7&&t>r.t-1.2)text(["Primera ronda","Més de pressa!","A tota castanya!"][r.n-1],cx,ly+165*u,40*u,"#ffd36b","Lilita","center",8);
   if(t>G.end&&!G.done){G.done=true;prize()}
 }
 const joinSyl=l=>l.s.map(n=>[n.s+(n.sp?" ":""),n]);
