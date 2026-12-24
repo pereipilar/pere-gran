@@ -52,8 +52,8 @@ ol.rank{list-style:none;margin:8px 0 0;padding:0}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
 .stats div{background:#f3dfae;border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.25}
 .stats b{display:block;font:400 26px/1.1 Lilita,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-details{border-top:1px solid var(--line);padding:4px 0}
-summary{padding:10px 0;cursor:pointer;font-weight:800;overflow-wrap:anywhere}summary small{display:block;font-weight:600;color:var(--soft);font-size:14px}
+button.game{text-align:left;overflow-wrap:anywhere}button.game small,.rank small{display:block;font-weight:600;color:var(--soft);font-size:14px}
+button.danger{color:var(--redd)}button:disabled{opacity:.5}
 .gift{display:flex;gap:14px;align-items:center;background:#f3dfae;border-radius:14px;padding:12px 14px;margin:12px 0}
 .gift i{font-style:normal;font-size:40px;line-height:1}
 .gift p{margin:0}
@@ -104,7 +104,7 @@ function merge(a,b){
     if(!x){if(a.g.length<MAXG)a.g.push(r)}else if(r[1]!==null&&(x[1]===null||r[1]>x[1])){x[1]=r[1];x[2]=r[2]}}
   return a;
 }
-const link=()=>location.href.split("#")[0].split("?")[0]+"?v="+WEB+"#p="+encode(party)+".t";
+const link=(p=party)=>location.href.split("#")[0].split("?")[0]+"?v="+WEB+"#p="+encode(p)+".t";
 function save(){merge(party,valid(store.get("tio:"+party.i)));store.set("tio:"+party.i,party);store.set("tio-last",party.i);try{history.replaceState(null,"",link())}catch{}}
 const ranking=()=>party.g.filter(r=>r[1]!==null).sort((a,b)=>b[1]-a[1]);
 const medal=i=>["🥇","🥈","🥉"][i]||i+1+".";
@@ -112,9 +112,9 @@ const medal=i=>["🥇","🥈","🥉"][i]||i+1+".";
 /* ---------- Núvol (Firestore per REST): classificació en directe. Si falla, el joc continua amb l'enllaç ---------- */
 const FB={apiKey:"AIzaSyBMr8FVlfFdd-MD7ssz-a9oqwrdDK5pRgo",authDomain:"t2iodenadal.firebaseapp.com",projectId:"t2iodenadal",appId:"1:352049819163:web:ab51545fcf45a891e312be"};
 const DB="projects/"+FB.projectId+"/databases/(default)/documents",API="https://firestore.googleapis.com/v1/";
-const docId=()=>party.i+"v"+VER,fk=n=>"k"+[...new TextEncoder().encode(key(n))].map(b=>b.toString(16).padStart(2,"0")).join("");
+const docId=(p=party)=>p.i+"v"+VER,fk=n=>"k"+[...new TextEncoder().encode(key(n))].map(b=>b.toString(16).padStart(2,"0")).join("");
 const int=n=>({integerValue:String(n)});
-let live=null,polls=0,net="";
+let live=null,poller=null,polls=0,net="";
 async function req(path,o={},tk){
   const c=new AbortController,x=setTimeout(()=>c.abort(),9000);
   try{const q=await fetch(API+path+(path.includes("?")?"&":"?")+"key="+FB.apiKey,{...o,signal:c.signal,headers:tk?{Authorization:"Bearer "+tk}:{}});
@@ -126,7 +126,7 @@ async function push(p,id,played){
   for(const[n,s,q]of p.g){const k=fk(n);g[k]={mapValue:{fields:{n:{stringValue:n}}}};mask.push(`g.${k}.n`);
     if(s!==null)tr.push({fieldPath:`g.${k}.s`,maximum:int(s)},{fieldPath:`g.${k}.p`,maximum:int(q)})}
   if(played){const k=fk(played.n);tr.push({fieldPath:`g.${k}.j`,increment:int(1)},{fieldPath:`g.${k}.t`,increment:int(played.s)})}
-  await req(DB+":commit",{method:"POST",body:JSON.stringify({writes:[{update:{name:DB+"/partides/"+id,fields:{t:{stringValue:p.t},v:int(VER),creat:int(Date.now()),g:{mapValue:{fields:g}}}},updateMask:{fieldPaths:mask},updateTransforms:tr}]})});
+  await req(DB+":commit",{method:"POST",body:JSON.stringify({writes:[{update:{name:DB+"/partides/"+id,fields:{t:{stringValue:p.t},v:int(VER),creat:int(Date.now()),g:{mapValue:{fields:g}}}},updateMask:{fieldPaths:mask},updateTransforms:tr}]})},await token());
 }
 function parse(d){
   const f=d.fields||{},num=x=>x?Number(x.integerValue??x.doubleValue??0):0;
@@ -142,7 +142,9 @@ async function sync(write,played){
     const was=net;net="ok";if(JSON.stringify(p.g)!==before)save();else if(was==="ok")return;live?.()
   }catch(e){/* els punts ja són al mòbil i a l'enllaç */net=e.status?e.message:"off";live?.()}
 }
-setInterval(()=>{if(party&&live&&!ui.hidden&&!document.hidden&&polls++<60)sync(false)},12000);
+setInterval(()=>{if(ui.hidden||document.hidden||polls++>=60)return;if(poller)poller();else if(party&&live)sync(false)},12000);
+/* Amb la sessió de l'organitzador oberta, les escriptures van signades */
+async function token(){if(!store.get("tio-admin")&&!au)return;try{await loadAuth();return au.currentUser?await au.currentUser.getIdToken():undefined}catch{}}
 
 /* ---------- Tauler privat: qui el pot llegir ho decideixen les regles de Firestore, no aquesta pàgina ---------- */
 let au=null,F=null;
@@ -167,43 +169,73 @@ function login(msg){
 }
 async function out(msg){try{await F.signOut(au)}catch{}store.set("tio-admin",0);msg?login(msg):home()}
 const ago=t=>{const m=Math.max(0,Math.round((Date.now()-t)/6e4));return m<1?"ara mateix":m<60?`fa ${m} min`:m<1440?`fa ${Math.round(m/60)} h`:new Date(t).toLocaleDateString("ca-ES",{day:"numeric",month:"short"})};
+const st=(v,l)=>el("div",{},el("b",{},v),l),plays=x=>Math.max(x.j,x.s===null?0:1),cops=n=>n===1?"1 vegada":n+" vegades";
+const toParty=d=>valid({i:d.id.replace(/v\d+$/,""),v:d.v,t:d.t,g:d.g.map(x=>[x.n,x.s,x.p])});
+const isOpen=d=>Date.now()-d.darrer<864e5&&d.g.some(x=>x.s===null);
+const invite=p=>whats(`🪵 *${p.t}*\nEl tió us espera! Obre l'enllaç, digues qui ets i fes-lo cagar a cops de bastó.\n${link(p)}`);
+function leave(){party=me=null;try{history.replaceState(null,"",location.pathname+"?v="+WEB)}catch{}}
 async function panel(){
-  const u=au.currentUser;
-  show(el("h1",{},"Tauler"),el("p",{},"Carregant les partides…"));const here=ui.firstChild;let ds=[];
+  leave();const u=au.currentUser;
+  show(el("h1",{},"Tauler"),el("p",{},"Carregant les partides…"));const here=ui.firstChild,ds=[];
   try{const tk=await u.getIdToken();let pg="";do{const q=await req(DB+"/partides?pageSize=100"+(pg?"&pageToken="+encodeURIComponent(pg):""),{},tk);ds.push(...(q.documents||[]).map(parse));pg=q.nextPageToken}while(pg&&ds.length<1000)}
   catch(e){if(ui.firstChild===here)show(el("h1",{},"Tauler"),el("p",{class:"err",role:"alert"},e.status===403?"Aquest compte no té accés al tauler. Si ets l'organitzador, comprova que les regles de Firestore estiguin publicades.":"No s'han pogut carregar les partides."),btn("Torna-ho a provar",panel,"main"),btn("Tanca la sessió",()=>out(),"link"));return}
   if(ui.firstChild!==here)return;store.set("tio-admin",1);
   ds.sort((a,b)=>b.darrer-a.darrer);
   const all=ds.flatMap(d=>d.g.map(x=>({...x,d}))),pl=all.filter(x=>x.s!==null),j=all.reduce((a,x)=>a+x.j,0),sum=all.reduce((a,x)=>a+x.sum,0),top=pl.filter(x=>x.d.v===VER).sort((a,b)=>b.s-a.s)[0];
-  const open=d=>Date.now()-d.darrer<864e5&&d.g.some(x=>x.s===null);
-  const card=d=>{const rk=d.g.filter(x=>x.s!==null).sort((a,b)=>b.s-a.s),miss=d.g.filter(x=>x.s===null).map(x=>x.n),i=d.id.replace(/v\d+$/,"");
-    return el("details",{},el("summary",{},d.t,el("small",{},`Han jugat ${rk.length} de ${d.g.length} · ${ago(d.darrer)}`)),
-      el("ol",{class:"rank"},...rk.map((x,k)=>el("li",{},el("span",{},medal(k)),el("b",{},x.n,el("small",{class:"soft",style:"display:block;font-weight:600"},`${x.p}% de ritme · ${x.j===1?"1 intent":x.j+" intents"}`)),el("span",{},fmt(x.s))))),
-      miss.length?el("p",{class:"soft",style:"margin-top:10px"},"Falten: "+miss.join(", ")):null,
-      d.v===VER?btn("Obre la partida",()=>{const p=valid({i,v:VER,t:d.t,g:d.g.map(x=>[x.n,x.s,x.p])});if(p){party=p;save();join()}}):null,
-      btn("Esborra-la",async()=>{if(!confirm(`Vols esborrar «${d.t}» del tauler? No es pot desfer.`))return;try{await req(DB+"/partides/"+d.id,{method:"DELETE"},await u.getIdToken());panel()}catch{toast("No s'ha pogut esborrar")}},"link"))};
-  const on=ds.filter(open),off=ds.filter(d=>!open(d)),st=(v,l)=>el("div",{},el("b",{},v),l);
-  show(el("h1",{},"Tauler"),
-    el("div",{class:"stats"},st(fmt(on.length),"partides en curs"),st(fmt(ds.length),"partides en total"),st(`${fmt(pl.length)} de ${fmt(all.length)}`,"convidats han jugat"),st(fmt(j),"cançons jugades"),st(j?fmt(Math.round(sum/j)):"–","punts de mitjana"),st(top?fmt(top.s):"–",top?"rècord, de "+top.n:"rècord")),
-    el("h2",{},"En curs"),on.length?el("div",{},...on.map(card)):el("p",{class:"soft"},"Cap partida en curs."),
-    off.length?el("h2",{},"Acabades o aturades"):null,off.length?el("div",{},...off.map(card)):null,
-    btn("Actualitza",panel,"main"),btn("Crea una partida",()=>{draft={t:"",g:[]};create()}),btn("Tanca la sessió",()=>out(),"link"));
+  const row=d=>{const n=d.g.filter(x=>x.s!==null).length;return el("button",{type:"button",class:"game",onclick:()=>detail(d)},d.t,el("small",{},`Han jugat ${n} de ${d.g.length} · ${ago(d.darrer)}`))};
+  const on=ds.filter(isOpen),off=ds.filter(d=>!isOpen(d));
+  show(el("h1",{},"Tauler"),btn("Crea una partida",()=>{draft={t:"",g:[]};create()},"main"),
+    el("h2",{},"En curs"),on.length?el("div",{},...on.map(row)):el("p",{class:"soft"},"Cap partida en curs."),
+    off.length?el("h2",{},"Acabades o aturades"):null,off.length?el("div",{},...off.map(row)):null,
+    el("h2",{},"Estadística"),
+    el("div",{class:"stats"},st(fmt(ds.length),"partides en total"),st(`${fmt(pl.length)} de ${fmt(all.length)}`,"convidats han jugat"),st(fmt(j),"cançons jugades"),st(j?fmt(Math.round(sum/j)):"–","punts de mitjana"),st(top?fmt(top.s):"–",top?"rècord, de "+top.n:"rècord")),
+    btn("Actualitza",panel),btn("Tanca la sessió",()=>out(),"link"));
+}
+/* Una partida per dins: resultats, vegades, convidats nous i eliminar */
+function detail(d,msg){
+  const old=d.v!==VER,body=el("div"),err=el("p",{class:"err",role:"alert",hidden:true});
+  const draw=()=>{
+    const rk=d.g.filter(x=>x.s!==null).sort((a,b)=>b.s-a.s),miss=d.g.filter(x=>x.s===null).map(x=>x.n),j=d.g.reduce((a,x)=>a+x.j,0),sum=d.g.reduce((a,x)=>a+x.sum,0);
+    body.replaceChildren(
+      el("div",{class:"stats"},st(`${rk.length} de ${d.g.length}`,"han jugat"),st(fmt(d.g.reduce((a,x)=>a+plays(x),0)),"cançons jugades"),st(j?fmt(Math.round(sum/j)):"–","punts de mitjana"),st(ago(d.darrer),"darrera activitat")),
+      el("h2",{},"Classificació"),
+      rk.length?el("ol",{class:"rank"},...rk.map((x,k)=>el("li",{},el("span",{},medal(k)),el("b",{},x.n,el("small",{},`Ha jugat ${cops(plays(x))} · ${x.p}% de ritme`+(x.j>1?` · mitjana ${fmt(Math.round(x.sum/x.j))}`:""))),el("span",{},fmt(x.s))))):el("p",{class:"soft"},"Encara no ha jugat ningú."),
+      el("p",{class:"soft",style:"margin-top:10px"},miss.length?"Encara no han jugat: "+miss.join(", "):"Ja ha jugat tothom."));
+  };
+  const refresh=async()=>{try{const q=parse(await req(DB+"/partides/"+d.id));if(!body.isConnected)return;d=q;draw()}catch(e){if(e.status===404&&body.isConnected){toast("Aquesta partida ja no existeix");panel()}}};
+  const name=el("input",{id:"add",placeholder:"Nom",autocomplete:"off",enterkeyhint:"done"}),send=el("button",{type:"submit"},"Afegeix");
+  const add=async e=>{e.preventDefault();err.hidden=true;const g=[];let dup=0;
+    for(const q of name.value.split(/[,;\n]/)){const n=clean(q);if(!n)continue;if([...d.g.map(x=>x.n),...g.map(x=>x[0])].some(x=>key(x)===key(n)))dup++;else if(d.g.length+g.length<MAXG)g.push([n,null,0])}
+    if(!g.length){err.textContent=dup?"Aquest nom ja hi és.":d.g.length>=MAXG?`Hi caben ${MAXG} convidats com a màxim.`:"Escriu un nom.";err.hidden=false;return}
+    send.disabled=true;
+    try{await push({t:d.t,g},d.id);name.value="";toast(g.length===1?`${g[0][0]} ja hi és`:`${g.length} convidats afegits`);await refresh()}
+    catch{err.textContent="No s'ha pogut afegir. Torna-ho a provar.";err.hidden=false}finally{send.disabled=false}};
+  draw();
+  show(el("h1",{},d.t),msg?el("p",{},msg):null,
+    old?null:btn("Envia al WhatsApp",()=>invite(toParty(d)),"wa"),
+    old?el("p",{class:"soft"},"Aquesta partida és d'una versió anterior de la cançó i ja no s'hi pot jugar."):null,
+    body,
+    old?null:el("form",{onsubmit:add},el("label",{for:"add"},"Afegeix convidats"),el("div",{class:"row"},name,send)),err,
+    old?null:el("div",{},btn("Juga-hi",()=>{const p=toParty(d);party=p;save();join()}),btn("Copia l'enllaç",()=>copy(toParty(d)))),
+    btn("Torna al tauler",panel),
+    btn("Elimina la partida",async()=>{if(!confirm(`Vols eliminar «${d.t}» amb tots els resultats? No es pot desfer.`))return;
+      try{await req(DB+"/partides/"+d.id,{method:"DELETE"},await token());const i=d.id.replace(/v\d+$/,"");store.set("tio:"+i,null);if(store.get("tio-last")===i)store.set("tio-last",null);toast("Partida eliminada");panel()}catch{toast("No s'ha pogut eliminar")}},"link danger"));
+  poller=refresh;
 }
 
 /* ---------- Pantalles ---------- */
 function el(t,a={},...k){const e=document.createElement(t);for(const[n,v]of Object.entries(a))n.startsWith("on")?e.addEventListener(n.slice(2),v):n==="class"?e.className=v:v===true?e.setAttribute(n,""):v!==false&&v!=null&&e.setAttribute(n,v);e.append(...k.filter(x=>x!=null));return e}
 const btn=(t,f,c="")=>el("button",{type:"button",class:c,onclick:f},t);
-function show(...k){live=null;polls=0;ui.replaceChildren(el("section",{class:"card"},...k));ui.hidden=false;ui.scrollTop=0}
+function show(...k){live=poller=null;polls=0;ui.replaceChildren(el("section",{class:"card"},...k));ui.hidden=false;ui.scrollTop=0}
 let tt;function toast(s){const t=$("#toast");t.textContent=s;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,2400)}
 
 function home(){
   party=me=null;
   const last=store.get("tio-last"),old=last&&valid(store.get("tio:"+last));
   show(el("h1",{},"Fes cagar el Tió!"),
-    el("p",{},"Un joc de ritme per a tota la família. Fes la llista de convidats, envia l'enllaç al grup i a veure qui guanya."),
-    btn("Crea una partida",()=>{draft={t:"",g:[]};create()},"main"),
-    old?btn("Continua «"+old.t+"»",()=>{party=old;save();join()}):null,
-    btn("Assaja sense puntuar",()=>startGame(),"link"),
+    el("p",{},"Un joc de ritme per a tota la família. Per jugar amb els altres, obre l'enllaç de la partida que t'han enviat."),
+    old?btn("Continua «"+old.t+"»",()=>{party=old;save();join()},"main"):null,
+    btn("Assaja sense puntuar",()=>startGame(),old?"":"main"),
     btn("Tauler de l'organitzador",admin,"link"));
 }
 function create(){
@@ -221,14 +253,12 @@ function create(){
     list,err,
     btn("Crea la partida",()=>{add();draft.t=clean(title.value);
       if(!draft.g.length){err.textContent="Afegeix almenys un convidat.";err.hidden=false;name.focus();return}
-      party=valid({i:Math.random().toString(36).slice(2,9).padEnd(5,"0"),t:draft.t,g:draft.g.map(n=>[n])});save();sync(true);created()},"main"),
-    btn("Enrere",home,"link"));
-}
-function created(){
-  show(el("h1",{},"Partida a punt!"),
-    el("p",{},"Envia-la al grup. Cadascú obre l'enllaç, tria el seu nom i juga des del seu mòbil."),
-    btn("Envia al WhatsApp",()=>whats(`🪵 *${party.t}*\nEl tió us espera! Obre l'enllaç, digues qui ets i fes-lo cagar a cops de bastó.\n${link()}`),"wa"),
-    btn("Copia l'enllaç",copy),btn("Jugo jo primer",join,"main"));
+      publish()},"main"),
+    btn("Enrere",panel,"link"));
+  const publish=async()=>{
+    const p=valid({i:Array.from(crypto.getRandomValues(new Uint8Array(9)),b=>(b%36).toString(36)).join(""),v:VER,t:draft.t,g:draft.g.map(n=>[n])}),b=ui.querySelector("button.main");b.disabled=true;err.hidden=true;
+    try{await push(p,docId(p));const d=parse(await req(DB+"/partides/"+docId(p)));store.set("tio:"+p.i,p);detail(d,"Partida a punt! Envia-la al grup: cadascú obre l'enllaç, tria el seu nom i juga des del seu mòbil.")}
+    catch{b.disabled=false;err.textContent="No s'ha pogut crear la partida. Mira la connexió i torna-ho a provar.";err.hidden=false}};
 }
 function join(){
   const saved=store.get("tio-me:"+party.i),NEW="\u0001";
@@ -247,7 +277,7 @@ function join(){
       if(!n){err.textContent=sel.value===NEW?"Escriu el teu nom.":"Tria qui ets per començar.";err.hidden=false;return}
       me=n;store.set("tio-me:"+party.i,n);save();sync(true);startGame()},"main"),
     btn("Mira la classificació",board),
-    btn("Crea una altra partida",()=>{draft={t:"",g:[]};try{history.replaceState(null,"",location.pathname)}catch{}create()},"link"));
+    store.get("tio-admin")?btn("Tauler de l'organitzador",admin,"link"):null);
   live=()=>{if(document.activeElement===sel)return;const v=sel.value;sel.replaceChildren(...opts());sel.value=v};
   sync(true);
 }
@@ -273,7 +303,7 @@ function board(){
   live=f;sync(false);
 }
 function whats(t){const u="https://wa.me/?text="+encodeURIComponent(t);const w=window.open(u,"_blank");if(!w)location.href=u}
-async function copy(){try{await navigator.clipboard.writeText(link());toast("Enllaç copiat")}catch{prompt("Copia l'enllaç:",link())}}
+async function copy(p){try{await navigator.clipboard.writeText(link(p));toast("Enllaç copiat")}catch{prompt("Copia l'enllaç:",link(p))}}
 const GIFTS=[[92,"👑","la corona del mestre bastoner","Quin ritme! El tió encara tremola."],[80,"🍫","un torró de xocolata sencer","No cal que el comparteixis."],[65,"🧦","uns mitjons amb rens","Tothom en necessita uns altres."],[45,"🍊","una mandarina","Té vitamina C, que és Nadal."],[20,"🥜","un grapat d'avellanes","Vigila les dents."],[0,"🪨","un tros de carbó","El tió ni s'ha despertat."]];
 const CARD="targeta.jpg?v=1";(new Image).src=CARD;
 /* Desa els punts tan bon punt s'acaba, abans d'ensenyar el premi */
@@ -301,13 +331,13 @@ function results(){
     party?btn("Envia al grup de WhatsApp",shareScore,"wa"):null,
     btn("Torna a veure la targeta",prize),
     btn("Torna-hi",startGame,party?"":"main"),
-    party?null:btn("Crea una partida",()=>{draft={t:"",g:[]};create()}));
+    party?null:btn("Inici",home));
   live=f;
 }
 
 /* ---------- Cançó: síl·laba,temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ----------
    Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final llarg-curt-curt. */
-const VER=4,WEB=9; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
+const VER=4,WEB=10; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
 const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,69 *dal,2,67",
 "*po,1,64 sa,1,64 *rem_,1,67 el_,1,67 *porc_,1,69 en_,1,69 !sal,2,67",
 "*la_,1,64 ga,1,64 *lli,1,67 na_,.5,67 a_,.5,67 *la_,1,69 pas,1,69 *te,1,67 ra,1,67",
