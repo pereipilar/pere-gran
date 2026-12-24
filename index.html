@@ -52,6 +52,7 @@ ol.rank{list-style:none;margin:8px 0 0;padding:0}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
 .stats div{background:#f3dfae;border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.25}
 .stats b{display:block;font:400 26px/1.1 Lilita,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.dup{border:2px solid var(--gold);border-radius:14px;padding:12px;margin-top:14px}.dup p{margin:0;font-size:15px}
 .mine{background:#f3dfae;border-radius:12px;margin-top:8px;padding:0 12px}.mine[open]{padding-bottom:10px}
 .mine summary{display:flex;gap:10px;align-items:center;min-height:48px;cursor:pointer;list-style:none}.mine summary::-webkit-details-marker{display:none}
 .mine summary b{flex:1;overflow-wrap:anywhere}.mine summary span{font:400 19px/1 Lilita,sans-serif;color:var(--red);white-space:nowrap}
@@ -142,7 +143,7 @@ async function push(p,id,played,title){
 }
 function parse(d){
   const f=d.fields||{},num=x=>x?Number(x.integerValue??x.doubleValue??0):0;
-  return{id:d.name.split("/").pop(),fet:Date.parse(d.createTime)||0,t:nom(f.t?.stringValue),v:num(f.v),creat:num(f.creat),darrer:Date.parse(f.darrer?.timestampValue)||0,
+  return{id:d.name.split("/").pop(),fet:Date.parse(d.createTime)||0,to:(/^[a-z0-9]{5,20}$/.exec(f.g?.mapValue?.fields?._a?.mapValue?.fields?.to?.stringValue||"")||[])[0],t:nom(f.t?.stringValue),v:num(f.v),creat:num(f.creat),darrer:Date.parse(f.darrer?.timestampValue)||0,
     gone:Object.values(f.g?.mapValue?.fields||{}).map(x=>x.mapValue?.fields||{}).filter(q=>q.d?.booleanValue).map(q=>key(clean(q.n?.stringValue||""))),
     g:Object.values(f.g?.mapValue?.fields||{}).filter(x=>!x.mapValue?.fields?.d?.booleanValue).map(x=>{const q=x.mapValue?.fields||{};return{n:pers(q.n?.stringValue||""),raw:q.n?.stringValue,s:q.s?num(q.s):null,p:num(q.p),j:num(q.j),sum:num(q.t),o:num(q.o),ot:num(q.ot),x:(q.x?.arrayValue?.values||[]).map(v=>v.stringValue).filter(v=>/^[a-z0-9]{5,20}$/.test(v)).slice(0,30)}}).filter(x=>x.n)};
 }
@@ -155,9 +156,21 @@ const others=(x,n,id)=>[...new Set([...(x?.x||[]),...known(n,id)])].filter(i=>i!
 async function sync(write,played){
   if(!party)return;const p=party,id=docId();
   try{
-    /* El nom només el posa l'organitzador; els altres mòbils el reben */
-    if(write)try{await push(p,id,played)}catch(e){if(![400,403,404,409].includes(e.status)||!au?.currentUser||store.get("tio-vist:"+p.i))throw e;await push(p,id,played,true)}
-    const d=parse(await req(DB+"/partides/"+id));store.set("tio-vist:"+p.i,1);cloudDoc=d;
+    /* El nom només el posa l'organitzador, i obrir un enllaç mai no crea cap partida */
+    if(write)await push(p,id,played);
+    let d=parse(await req(DB+"/partides/"+id));
+    /* Partida ajuntada amb una altra: l'enllaç antic porta a la bona */
+    if(d.to){
+      if(write)await push(p,d.to,played);
+      d=parse(await req(DB+"/partides/"+d.to));const np=toParty(d);if(!np||party!==p)return;
+      store.set("tio:"+p.i,null);const m=store.get("tio-me:"+p.i);if(m)store.set("tio-me:"+np.i,m);
+      party=np;cloudDoc=d;net="ok";save();
+      const w=played&&d.g.find(x=>key(x.n)===key(played.n));
+      if(w)await Promise.allSettled(others(w,played.n,d.id).filter(o=>o!==id).map(o=>push({g:[[w.n,played.s,0]]},o,{...played,n:w.n,other:true})));
+      if(party===np&&!ui.hidden)ui.querySelector("#who")?join():live?.();
+      return;
+    }
+    cloudDoc=d;
     /* El mateix convidat en altres partides: els punts hi compten igual */
     if(played){const w=d.g.find(x=>key(x.n)===key(played.n)),m=p.g.find(x=>x[0]===played.n);
       if(w)await Promise.allSettled(others(w,played.n,id).map(o=>push({g:[[w.n,played.s,m?.[1]===played.s?m[2]:0]]},o,{...played,n:w.n,other:true})))}
@@ -201,12 +214,27 @@ const isOpen=d=>Date.now()-d.darrer<864e5&&d.g.some(x=>x.s===null);
 const invite=p=>whats(`🪵 *${p.t}*\nEl tió us espera! Obre l'enllaç, digues qui ets i fes-lo cagar a cops de bastó.\n${link(p)}`);
 function leave(){party=me=null;try{history.replaceState(null,"",location.pathname+"?v="+WEB)}catch{}}
 /* Totes les partides (només les pot llegir l'organitzador) */
-let titles={},linkErr="";
+let titles={},linkErr="",alias=[];
 const sameName=(t,id)=>Object.entries(titles).find(([i,x])=>i!==id&&key(x)===key(t))?.[1];
 async function fetchAll(){
   const ds=[],tk=await au.currentUser.getIdToken();let pg="";
   do{const q=await req(DB+"/partides?pageSize=100"+(pg?"&pageToken="+encodeURIComponent(pg):""),{},tk);ds.push(...(q.documents||[]).map(parse));pg=q.nextPageToken}while(pg&&ds.length<1000);
-  titles=Object.fromEntries(ds.map(d=>[d.id,d.t]));return ds;
+  alias=ds.filter(d=>d.to);const ok=ds.filter(d=>!d.to);titles=Object.fromEntries(ok.map(d=>[d.id,d.t]));return ok;
+}
+/* Ajunta partides amb el mateix nom: es queda la més jugada, amb tots els convidats i el millor resultat de cadascú */
+async function mergeAll(l){
+  const n=d=>d.g.filter(x=>x.s!==null).length,[a,...rest]=[...l].sort((x,y)=>n(y)-n(x)||y.g.length-x.g.length||y.darrer-x.darrer);
+  const by={};for(const d of [a,...rest])for(const x of d.g)(by[key(x.n)]??=[]).push(x);
+  const g={},mask=[],stamp={fieldPath:"darrer",setToServerValue:"REQUEST_TIME"},tr=[stamp];
+  for(const v of Object.values(by)){
+    const k=fk(v[0].n),own=v.reduce((q,x)=>q+x.j-x.o,0),os=v.reduce((q,x)=>q+x.sum-x.ot,0),m=v.reduce((q,x)=>x.j>q.j?x:q),J=Math.max(m.j,own),T=J===own?os:Math.max(m.sum,os);
+    g[k]={mapValue:{fields:{n:{stringValue:v[0].n},d:{booleanValue:false},j:int(J),t:int(T),o:int(J-own),ot:int(T-os)}}};mask.push(...["n","d","j","t","o","ot"].map(f=>`g.${k}.${f}`));
+    const pl=v.filter(x=>x.s!==null);if(pl.length)tr.push({fieldPath:`g.${k}.s`,maximum:int(Math.max(...pl.map(x=>x.s)))},{fieldPath:`g.${k}.p`,maximum:int(Math.max(...pl.map(x=>x.p)))});
+  }
+  const w=(id,fields,fieldPaths,updateTransforms)=>({update:{name:DB+"/partides/"+id,fields:{g:{mapValue:{fields}}}},updateMask:{fieldPaths},updateTransforms,currentDocument:{exists:true}});
+  const point=id=>w(id,{_a:{mapValue:{fields:{to:{stringValue:a.id}}}}},["g._a"],[stamp]),old=new Set(rest.map(d=>d.id));
+  await req(DB+":commit",{method:"POST",body:JSON.stringify({writes:[w(a.id,g,mask,tr),...rest.map(d=>point(d.id)),...alias.filter(d=>old.has(d.to)).map(d=>point(d.id))]})},await token());
+  for(const d of rest)store.set("tio:"+d.id.replace(/v\d+$/,""),null);
 }
 /* Enllaça els convidats que tenen el mateix nom en més d'una partida i iguala els punts que ja tenien */
 async function relink(ds){
@@ -241,8 +269,11 @@ async function panel(){
   const all=ds.flatMap(d=>d.g.map(x=>({...x,d}))),pl=all.filter(x=>x.s!==null),j=all.reduce((a,x)=>a+x.j-x.o,0),sum=all.reduce((a,x)=>a+x.sum-x.ot,0),top=pl.filter(x=>x.d.v===VER).sort((a,b)=>b.s-a.s)[0];
   const row=d=>{const n=d.g.filter(x=>x.s!==null).length;return el("button",{type:"button",class:"game",onclick:()=>detail(d)},...[d.t,el("small",{},`Han jugat ${n} de ${d.g.length} · ${ago(d.darrer)}`),
     ds.some(q=>q!==d&&key(q.t)===key(d.t))?el("small",{},`Nom repetit · creada el ${new Date(d.fet).toLocaleString("ca-ES",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} · ${d.g.slice(0,6).map(x=>x.n).join(", ")}${d.g.length>6?"…":""}`):null].filter(Boolean))};
+  const dups=Object.values(ds.filter(d=>d.v===VER).reduce((a,d)=>((a[key(d.t)]??=[]).push(d),a),{})).filter(l=>l.length>1);
   const on=ds.filter(isOpen),off=ds.filter(d=>!isOpen(d));
   show(el("h1",{},"Tauler"),btn("Crea una partida",()=>{draft={t:"",g:[]};create()},"main"),
+    ...dups.map(l=>el("div",{class:"dup"},el("p",{},`«${l[0].t}» surt ${l.length} vegades. Si són el mateix grup, ajunta-les: es conserven tots els convidats i els punts, i tots els enllaços enviats continuen funcionant.`),
+      btn("Ajunta-les en una",async e=>{e.target.disabled=true;try{await mergeAll(l);toast("Partides ajuntades");panel()}catch(x){e.target.disabled=false;toast("No s'han pogut ajuntar. "+(x.message||""))}}))),
     linkErr?el("p",{class:"err",role:"alert"},"No s'han pogut igualar els punts entre partides. "+linkErr):null,
     el("h2",{},"En curs"),on.length?el("div",{},...on.map(row)):el("p",{class:"soft"},"Cap partida en curs."),
     off.length?el("h2",{},"Acabades o aturades"):null,off.length?el("div",{},...off.map(row)):null,
@@ -299,7 +330,7 @@ function detail(d,msg){
     old?null:el("div",{},btn("Juga-hi",()=>{const p=toParty(d);party=p;save();join()}),btn("Copia l'enllaç",()=>copy(toParty(d)))),
     btn("Torna al tauler",panel),
     btn("Elimina la partida",async()=>{if(!confirm(`Vols eliminar «${d.t}» amb tots els resultats? No es pot desfer.`))return;
-      try{await req(DB+"/partides/"+d.id,{method:"DELETE"},await token());const i=d.id.replace(/v\d+$/,"");store.set("tio:"+i,null);if(store.get("tio-last")===i)store.set("tio-last",null);toast("Partida eliminada");panel()}catch{toast("No s'ha pogut eliminar")}},"link danger"));
+      try{await req(DB+"/partides/"+d.id,{method:"DELETE"},await token());for(const q of alias.filter(q=>q.to===d.id))await req(DB+"/partides/"+q.id,{method:"DELETE"},await token()).catch(()=>{});const i=d.id.replace(/v\d+$/,"");store.set("tio:"+i,null);if(store.get("tio-last")===i)store.set("tio-last",null);toast("Partida eliminada");panel()}catch{toast("No s'ha pogut eliminar")}},"link danger"));
   poller=refresh;
 }
 
@@ -451,7 +482,7 @@ function results(){
 
 /* ---------- Cançó: síl·laba,temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ----------
    Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final llarg-curt-curt. */
-const VER=4,WEB=18; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
+const VER=4,WEB=19; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
 const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,69 *dal,2,67",
 "*po,1,64 sa,1,64 *rem_,1,67 el_,1,67 *porc_,1,69 en_,1,69 !sal,2,67",
 "*la_,1,64 ga,1,64 *lli,1,67 na_,.5,67 a_,.5,67 *la_,1,69 pas,1,69 *te,1,67 ra,1,67",
