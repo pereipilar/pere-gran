@@ -205,7 +205,6 @@ function results(){
     el("div",{class:"gift"},el("i",{},gi[1]),el("p",{},`El tió t'ha cagat ${gi[2]}. ${gi[3]}`)),
     party?el("h2",{},"Classificació"):null,party?rankList():null,party?status():null,
     party?btn("Envia al grup de WhatsApp",shareScore,"wa"):null,
-    party?btn("Passa el mòbil al següent",()=>{store.set("tio-me:"+party.i,"");me=null;join()}):null,
     btn("Torna a veure la targeta",prize),
     btn("Torna-hi",startGame,party?"":"main"),
     party?null:btn("Crea una partida",()=>{draft={t:"",g:[]};create()}));
@@ -213,7 +212,7 @@ function results(){
 
 /* ---------- Cançó: síl·laba,temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ----------
    Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final llarg-curt-curt. */
-const VER=4,WEB=5; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
+const VER=4,WEB=6; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
 const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,69 *dal,2,67",
 "*po,1,64 sa,1,64 *rem_,1,67 el_,1,67 *porc_,1,69 en_,1,69 !sal,2,67",
 "*la_,1,64 ga,1,64 *lli,1,67 na_,.5,67 a_,.5,67 *la_,1,69 pas,1,69 *te,1,67 ra,1,67",
