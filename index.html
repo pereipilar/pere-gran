@@ -49,6 +49,11 @@ ol.rank{list-style:none;margin:8px 0 0;padding:0}
 .rank b{flex:1;overflow-wrap:anywhere}.rank span:first-child{width:28px;text-align:center}
 .rank span:last-child{font-variant-numeric:tabular-nums}
 .big{font:400 60px/1 Lilita,sans-serif;margin:4px 0;font-variant-numeric:tabular-nums}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
+.stats div{background:#f3dfae;border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.25}
+.stats b{display:block;font:400 26px/1.1 Lilita,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+details{border-top:1px solid var(--line);padding:4px 0}
+summary{padding:10px 0;cursor:pointer;font-weight:800;overflow-wrap:anywhere}summary small{display:block;font-weight:600;color:var(--soft);font-size:14px}
 .gift{display:flex;gap:14px;align-items:center;background:#f3dfae;border-radius:14px;padding:12px 14px;margin:12px 0}
 .gift i{font-style:normal;font-size:40px;line-height:1}
 .gift p{margin:0}
@@ -104,10 +109,91 @@ function save(){merge(party,valid(store.get("tio:"+party.i)));store.set("tio:"+p
 const ranking=()=>party.g.filter(r=>r[1]!==null).sort((a,b)=>b[1]-a[1]);
 const medal=i=>["🥇","🥈","🥉"][i]||i+1+".";
 
+/* ---------- Núvol (Firestore per REST): classificació en directe. Si falla, el joc continua amb l'enllaç ---------- */
+const FB={apiKey:"AIzaSyBMr8FVlfFdd-MD7ssz-a9oqwrdDK5pRgo",authDomain:"t2iodenadal.firebaseapp.com",projectId:"t2iodenadal",appId:"1:352049819163:web:ab51545fcf45a891e312be"};
+const DB="projects/"+FB.projectId+"/databases/(default)/documents",API="https://firestore.googleapis.com/v1/";
+const docId=()=>party.i+"v"+VER,fk=n=>"k"+[...new TextEncoder().encode(key(n))].map(b=>b.toString(16).padStart(2,"0")).join("");
+const int=n=>({integerValue:String(n)});
+let live=null,polls=0;
+async function req(path,o={},tk){
+  const c=new AbortController,x=setTimeout(()=>c.abort(),9000);
+  try{const q=await fetch(API+path+(path.includes("?")?"&":"?")+"key="+FB.apiKey,{...o,signal:c.signal,headers:tk?{Authorization:"Bearer "+tk}:{}});
+    if(!q.ok)throw Object.assign(new Error("HTTP "+q.status),{status:q.status});return await q.json()}finally{clearTimeout(x)}
+}
+/* played = punts d'una jugada acabada d'ara; màxims i sumes els fa el servidor, així dos mòbils no es trepitgen */
+async function push(p,id,played){
+  const g={},mask=["t","v"],tr=[{fieldPath:"darrer",setToServerValue:"REQUEST_TIME"},{fieldPath:"creat",minimum:int(Date.now())}];
+  for(const[n,s,q]of p.g){const k=fk(n);g[k]={mapValue:{fields:{n:{stringValue:n}}}};mask.push(`g.${k}.n`);
+    if(s!==null)tr.push({fieldPath:`g.${k}.s`,maximum:int(s)},{fieldPath:`g.${k}.p`,maximum:int(q)})}
+  if(played){const k=fk(played.n);tr.push({fieldPath:`g.${k}.j`,increment:int(1)},{fieldPath:`g.${k}.t`,increment:int(played.s)})}
+  await req(DB+":commit",{method:"POST",body:JSON.stringify({writes:[{update:{name:DB+"/partides/"+id,fields:{t:{stringValue:p.t},v:int(VER),g:{mapValue:{fields:g}}}},updateMask:{fieldPaths:mask},updateTransforms:tr}]})});
+}
+function parse(d){
+  const f=d.fields||{},num=x=>x?Number(x.integerValue??x.doubleValue??0):0;
+  return{id:d.name.split("/").pop(),t:clean(f.t?.stringValue||"")||"Sense nom",v:num(f.v),creat:num(f.creat),darrer:Date.parse(f.darrer?.timestampValue)||0,
+    g:Object.values(f.g?.mapValue?.fields||{}).map(x=>{const q=x.mapValue?.fields||{};return{n:clean(q.n?.stringValue||""),s:q.s?num(q.s):null,p:num(q.p),j:num(q.j),sum:num(q.t)}}).filter(x=>x.n)};
+}
+async function sync(write,played){
+  if(!party)return;const p=party,id=docId();
+  try{
+    if(write)await push(p,id,played);
+    const d=parse(await req(DB+"/partides/"+id));if(party!==p)return;
+    const before=JSON.stringify(p.g);merge(p,valid({i:p.i,v:VER,t:p.t,g:d.g.map(x=>[x.n,x.s,x.p])})||{});
+    if(JSON.stringify(p.g)!==before){save();live?.()}
+  }catch(e){/* sense connexió: els punts ja són al mòbil i a l'enllaç */}
+}
+setInterval(()=>{if(party&&live&&!ui.hidden&&!document.hidden&&polls++<60)sync(false)},12000);
+
+/* ---------- Tauler privat: qui el pot llegir ho decideixen les regles de Firestore, no aquesta pàgina ---------- */
+let au=null,F=null;
+async function loadAuth(){
+  if(F)return;const u="https://www.gstatic.com/firebasejs/13.5.1/firebase-";
+  const[a,b]=await Promise.all([import(u+"app.js"),import(u+"auth.js")]);
+  au=b.getAuth(a.initializeApp(FB));F=b;await au.authStateReady();
+}
+async function admin(){
+  const load=()=>show(el("h1",{},"Tauler"),el("p",{},"Un moment…"),btn("Enrere",home,"link"));
+  load();const here=ui.firstChild;
+  try{await loadAuth()}catch{if(ui.firstChild===here)show(el("h1",{},"Tauler"),el("p",{class:"err"},"No s'ha pogut carregar l'accés de Google. Mira la connexió i torna-ho a provar."),btn("Torna-ho a provar",admin,"main"),btn("Enrere",home,"link"));return}
+  if(ui.firstChild!==here)return;
+  au.currentUser?panel():login();
+}
+function login(msg){
+  const err=el("p",{class:"err",role:"alert",hidden:!msg},msg||"");
+  show(el("h1",{},"Tauler"),el("p",{},"Només per a l'organitzador."),err,
+    btn("Entra amb Google",async()=>{try{const pr=new F.GoogleAuthProvider;pr.setCustomParameters({prompt:"select_account"});await F.signInWithPopup(au,pr);panel()}
+      catch(e){if(/popup-closed|cancelled/.test(e.code))return;err.hidden=false;err.textContent=e.code==="auth/popup-blocked"?"El navegador ha bloquejat la finestra de Google. Permet-la i torna-hi.":e.code==="auth/unauthorized-domain"?"Falta afegir pereipilar.github.io als dominis autoritzats de Firebase.":"No s'ha pogut entrar ("+(e.code||"error")+")."}},"main"),
+    btn("Enrere",home,"link"));
+}
+async function out(msg){try{await F.signOut(au)}catch{}store.set("tio-admin",0);msg?login(msg):home()}
+const ago=t=>{const m=Math.max(0,Math.round((Date.now()-t)/6e4));return m<1?"ara mateix":m<60?`fa ${m} min`:m<1440?`fa ${Math.round(m/60)} h`:new Date(t).toLocaleDateString("ca-ES",{day:"numeric",month:"short"})};
+async function panel(){
+  const u=au.currentUser;
+  show(el("h1",{},"Tauler"),el("p",{},"Carregant les partides…"));const here=ui.firstChild;let ds=[];
+  try{const tk=await u.getIdToken();let pg="";do{const q=await req(DB+"/partides?pageSize=100"+(pg?"&pageToken="+encodeURIComponent(pg):""),{},tk);ds.push(...(q.documents||[]).map(parse));pg=q.nextPageToken}while(pg&&ds.length<1000)}
+  catch(e){if(ui.firstChild===here)show(el("h1",{},"Tauler"),el("p",{class:"err",role:"alert"},e.status===403?"Aquest compte no té accés al tauler. Si ets l'organitzador, comprova que les regles de Firestore estiguin publicades.":"No s'han pogut carregar les partides."),btn("Torna-ho a provar",panel,"main"),btn("Tanca la sessió",()=>out(),"link"));return}
+  if(ui.firstChild!==here)return;store.set("tio-admin",1);
+  ds.sort((a,b)=>b.darrer-a.darrer);
+  const all=ds.flatMap(d=>d.g.map(x=>({...x,d}))),pl=all.filter(x=>x.s!==null),j=all.reduce((a,x)=>a+x.j,0),sum=all.reduce((a,x)=>a+x.sum,0),top=pl.filter(x=>x.d.v===VER).sort((a,b)=>b.s-a.s)[0];
+  const open=d=>Date.now()-d.darrer<864e5&&d.g.some(x=>x.s===null);
+  const card=d=>{const rk=d.g.filter(x=>x.s!==null).sort((a,b)=>b.s-a.s),miss=d.g.filter(x=>x.s===null).map(x=>x.n),i=d.id.replace(/v\d+$/,"");
+    return el("details",{},el("summary",{},d.t,el("small",{},`Han jugat ${rk.length} de ${d.g.length} · ${ago(d.darrer)}`)),
+      el("ol",{class:"rank"},...rk.map((x,k)=>el("li",{},el("span",{},medal(k)),el("b",{},x.n,el("small",{class:"soft",style:"display:block;font-weight:600"},`${x.p}% de ritme · ${x.j===1?"1 intent":x.j+" intents"}`)),el("span",{},fmt(x.s))))),
+      miss.length?el("p",{class:"soft",style:"margin-top:10px"},"Falten: "+miss.join(", ")):null,
+      d.v===VER?btn("Obre la partida",()=>{const p=valid({i,v:VER,t:d.t,g:d.g.map(x=>[x.n,x.s,x.p])});if(p){party=p;save();join()}}):null,
+      btn("Esborra-la",async()=>{if(!confirm(`Vols esborrar «${d.t}» del tauler? No es pot desfer.`))return;try{await req(DB+"/partides/"+d.id,{method:"DELETE"},await u.getIdToken());panel()}catch{toast("No s'ha pogut esborrar")}},"link"))};
+  const on=ds.filter(open),off=ds.filter(d=>!open(d)),st=(v,l)=>el("div",{},el("b",{},v),l);
+  show(el("h1",{},"Tauler"),
+    el("div",{class:"stats"},st(fmt(on.length),"partides en curs"),st(fmt(ds.length),"partides en total"),st(`${fmt(pl.length)} de ${fmt(all.length)}`,"convidats han jugat"),st(fmt(j),"cançons jugades"),st(j?fmt(Math.round(sum/j)):"–","punts de mitjana"),st(top?fmt(top.s):"–",top?"rècord, de "+top.n:"rècord")),
+    el("h2",{},"En curs"),on.length?el("div",{},...on.map(card)):el("p",{class:"soft"},"Cap partida en curs."),
+    off.length?el("h2",{},"Acabades o aturades"):null,off.length?el("div",{},...off.map(card)):null,
+    btn("Actualitza",panel,"main"),btn("Crea una partida",()=>{draft={t:"",g:[]};create()}),btn("Tanca la sessió",()=>out(),"link"));
+}
+
 /* ---------- Pantalles ---------- */
 function el(t,a={},...k){const e=document.createElement(t);for(const[n,v]of Object.entries(a))n.startsWith("on")?e.addEventListener(n.slice(2),v):n==="class"?e.className=v:v===true?e.setAttribute(n,""):v!==false&&v!=null&&e.setAttribute(n,v);e.append(...k.filter(x=>x!=null));return e}
 const btn=(t,f,c="")=>el("button",{type:"button",class:c,onclick:f},t);
-function show(...k){ui.replaceChildren(el("section",{class:"card"},...k));ui.hidden=false;ui.scrollTop=0}
+function show(...k){live=null;polls=0;ui.replaceChildren(el("section",{class:"card"},...k));ui.hidden=false;ui.scrollTop=0}
 let tt;function toast(s){const t=$("#toast");t.textContent=s;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,2400)}
 
 function home(){
@@ -117,7 +203,8 @@ function home(){
     el("p",{},"Un joc de ritme per a tota la família. Fes la llista de convidats, envia l'enllaç al grup i a veure qui guanya."),
     btn("Crea una partida",()=>{draft={t:"",g:[]};create()},"main"),
     old?btn("Continua «"+old.t+"»",()=>{party=old;save();join()}):null,
-    btn("Assaja sense puntuar",()=>startGame(),"link"));
+    btn("Assaja sense puntuar",()=>startGame(),"link"),
+    btn("Tauler de l'organitzador",admin,"link"));
 }
 function create(){
   const title=el("input",{id:"t",maxlength:20,placeholder:"Nadal a casa",autocomplete:"off",value:draft.t}),
@@ -130,11 +217,11 @@ function create(){
     el("label",{for:"t"},"Nom de la partida"),title,
     el("label",{for:"n"},"Convidats"),
     el("form",{class:"row",onsubmit(e){e.preventDefault();add();name.focus()}},name,el("button",{type:"submit"},"Afegeix")),
-    el("p",{class:"soft",style:"margin:6px 0 0"},"Els pots escriure tots de cop, separats per comes. També cadascú es podrà afegir després."),
+    el("p",{class:"soft",style:"margin:6px 0 0"},"Els pots escriure tots de cop, separats per comes. També cadascú es podrà afegir després. Els noms i els punts es desen en línia per fer la classificació."),
     list,err,
     btn("Crea la partida",()=>{add();draft.t=clean(title.value);
       if(!draft.g.length){err.textContent="Afegeix almenys un convidat.";err.hidden=false;name.focus();return}
-      party=valid({i:Math.random().toString(36).slice(2,9).padEnd(5,"0"),t:draft.t,g:draft.g.map(n=>[n])});save();created()},"main"),
+      party=valid({i:Math.random().toString(36).slice(2,9).padEnd(5,"0"),t:draft.t,g:draft.g.map(n=>[n])});save();sync(true);created()},"main"),
     btn("Enrere",home,"link"));
 }
 function created(){
@@ -145,9 +232,9 @@ function created(){
 }
 function join(){
   const saved=store.get("tio-me:"+party.i),NEW="\u0001";
-  const sel=el("select",{id:"who"},el("option",{value:""},"Tria el teu nom"),
+  const opts=()=>[el("option",{value:""},"Tria el teu nom"),
     ...party.g.map(r=>el("option",{value:r[0]},r[0]+(r[1]!==null?` · ${fmt(r[1])} punts`:""))),
-    party.g.length<MAXG?el("option",{value:NEW},"No hi soc, m'hi afegeixo"):null);
+    party.g.length<MAXG?el("option",{value:NEW},"No hi soc, m'hi afegeixo"):null].filter(Boolean),sel=el("select",{id:"who"},...opts());
   if(saved&&party.g.some(r=>r[0]===saved))sel.value=saved;
   const inp=el("input",{maxlength:20,placeholder:"Escriu el teu nom","aria-label":"El teu nom",autocomplete:"off",hidden:true,style:"margin-top:8px"}),err=el("p",{class:"err",role:"alert",hidden:true});
   sel.addEventListener("change",()=>{err.hidden=true;inp.hidden=sel.value!==NEW;if(!inp.hidden)inp.focus()});
@@ -158,9 +245,11 @@ function join(){
     btn("Juga",()=>{let n=sel.value;
       if(n===NEW){n=clean(inp.value);if(n){const x=party.g.find(r=>key(r[0])===key(n));if(x)n=x[0];else party.g.push([n,null,0])}}
       if(!n){err.textContent=sel.value===NEW?"Escriu el teu nom.":"Tria qui ets per començar.";err.hidden=false;return}
-      me=n;store.set("tio-me:"+party.i,n);save();startGame()},"main"),
-    ranking().length?btn("Mira la classificació",board):null,
+      me=n;store.set("tio-me:"+party.i,n);save();sync(true);startGame()},"main"),
+    btn("Mira la classificació",board),
     btn("Crea una altra partida",()=>{draft={t:"",g:[]};try{history.replaceState(null,"",location.pathname)}catch{}create()},"link"));
+  live=()=>{if(document.activeElement===sel)return;const v=sel.value;sel.replaceChildren(...opts());sel.value=v};
+  sync(true);
 }
 function rankList(){return el("ol",{class:"rank"},...ranking().map((r,i)=>el("li",{class:r[0]===me?"me":""},el("span",{},medal(i)),el("b",{},r[0]),el("span",{},fmt(r[1])))))}
 const PENY=["dir el poema dalt de la cadira","rentar els plats amb la barretina posada","cantar una nadala tot sol","servir els torrons a tothom","fer un brindis que rimi","imitar el tió fins que algú rigui"];
@@ -175,9 +264,13 @@ function shareScore(){
   const rk=ranking();
   whats(`🪵 *${party.t}*\n`+rk.slice(0,10).map((r,i)=>`${medal(i)} ${r[0]}: ${fmt(r[1])}`).join("\n")+`\n\nQui em supera? Tria el teu nom i juga:\n${link()}`);
 }
+/* Classificació que s'actualitza sola */
+function liveRank(){const b=el("div");const f=()=>b.replaceChildren(...[ranking().length?rankList():el("p",{class:"soft"},"Encara no ha jugat ningú."),status()].filter(Boolean));f();return[b,f]}
 function board(){
-  show(el("h1",{},"Classificació"),rankList(),status(),
+  const[b,f]=liveRank();
+  show(el("h1",{},"Classificació"),b,
     btn("Envia al WhatsApp",shareScore,"wa"),btn("Torna",join));
+  live=f;sync(false);
 }
 function whats(t){const u="https://wa.me/?text="+encodeURIComponent(t);const w=window.open(u,"_blank");if(!w)location.href=u}
 async function copy(){try{await navigator.clipboard.writeText(link());toast("Enllaç copiat")}catch{prompt("Copia l'enllaç:",link())}}
@@ -186,7 +279,7 @@ const CARD="targeta.jpg?v=1";(new Image).src=CARD;
 /* Desa els punts tan bon punt s'acaba, abans d'ensenyar el premi */
 function record(){
   if(G.saved)return;G.saved=true;G.prev=null;
-  if(party&&me){const s=G.score,r=party.g.find(x=>x[0]===me);G.prev=r[1];if(r[1]===null||s>r[1]){r[1]=s;r[2]=Math.round(100*G.q/G.hits.length)}save()}
+  if(party&&me){const s=G.score,r=party.g.find(x=>x[0]===me);G.prev=r[1];if(r[1]===null||s>r[1]){r[1]=s;r[2]=Math.round(100*G.q/G.hits.length)}save();sync(true,{n:me,s})}
 }
 /* Premi: la targeta de Nadal. Les espurnes cauen fora de la foto. */
 function prize(){
@@ -200,19 +293,21 @@ function prize(){
 function results(){
   const s=G.score,p=Math.round(100*G.q/G.hits.length),gi=GIFTS.find(x=>p>=x[0]);
   record();const best=G.prev;
+  const[b,f]=party?liveRank():[null,null];
   show(el("h1",{},me||"Assaig acabat"),el("div",{class:"big"},fmt(s)),
     el("p",{class:"soft"},`${p}% de ritme, ${G.maxCombo} encerts seguits`+(best!==null&&best>=s?`. El teu rècord és ${fmt(best)}.`:best!==null?". Nou rècord!":"")),
     el("div",{class:"gift"},el("i",{},gi[1]),el("p",{},`El tió t'ha cagat ${gi[2]}. ${gi[3]}`)),
-    party?el("h2",{},"Classificació"):null,party?rankList():null,party?status():null,
+    party?el("h2",{},"Classificació"):null,b,
     party?btn("Envia al grup de WhatsApp",shareScore,"wa"):null,
     btn("Torna a veure la targeta",prize),
     btn("Torna-hi",startGame,party?"":"main"),
     party?null:btn("Crea una partida",()=>{draft={t:"",g:[]};create()}));
+  live=f;
 }
 
 /* ---------- Cançó: síl·laba,temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ----------
    Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final llarg-curt-curt. */
-const VER=4,WEB=6; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
+const VER=4,WEB=7; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
 const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,69 *dal,2,67",
 "*po,1,64 sa,1,64 *rem_,1,67 el_,1,67 *porc_,1,69 en_,1,69 !sal,2,67",
 "*la_,1,64 ga,1,64 *lli,1,67 na_,.5,67 a_,.5,67 *la_,1,69 pas,1,69 *te,1,67 ra,1,67",
@@ -406,7 +501,7 @@ const joinSyl=l=>l.s.map(n=>[n.s+(n.sp?" ":""),n]);
 function boot(){
   if(G&&!G.done){master.disconnect();G.done=true}G=null;me=null;
   const p=decode(location.hash);
-  if(p){party=p;save();join()}else{if(location.hash.startsWith("#p="))toast("Aquest enllaç està incomplet. Demana'l un altre cop.");home()}
+  if(p){party=p;save();join()}else{if(location.hash.startsWith("#p="))toast("Aquest enllaç està incomplet. Demana'l un altre cop.");home();if(store.get("tio-admin"))admin()}
 }
 addEventListener("hashchange",boot);addEventListener("resize",resize);
 resize();boot();requestAnimationFrame(frame);
