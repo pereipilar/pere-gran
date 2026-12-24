@@ -68,17 +68,17 @@ let party=null,me=null,draft=null;
 
 function valid(o){
   if(!o||typeof o.i!=="string"||!/^[a-z0-9]{4,12}$/.test(o.i)||!Array.isArray(o.g))return null;
-  const seen=new Set,gs=[];
+  const seen=new Set,gs=[],cur=o.v===VER;
   for(const r of o.g.slice(0,MAXG)){
     if(!Array.isArray(r))continue;
     const n=clean(r[0]??"");if(!n||seen.has(key(n)))continue;seen.add(key(n));
-    const ok=Number.isFinite(r[1])&&r[1]>=0;
+    const ok=cur&&Number.isFinite(r[1])&&r[1]>=0;
     gs.push([n,ok?Math.min(99999,Math.round(r[1])):null,ok?Math.max(0,Math.min(100,Math.round(+r[2]||0))):0]);
   }
-  return gs.length?{i:o.i,t:clean(o.t||"")||"El Tió de la família",g:gs}:null;
+  return gs.length?{i:o.i,v:VER,t:clean(o.t||"")||"El Tió de la família",g:gs}:null;
 }
 function encode(p){
-  const b=new TextEncoder().encode(JSON.stringify({i:p.i,t:p.t,g:p.g.map(r=>r[1]===null?[r[0]]:r)}));
+  const b=new TextEncoder().encode(JSON.stringify({i:p.i,v:VER,t:p.t,g:p.g.map(r=>r[1]===null?[r[0]]:r)}));
   return btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 }
 function decode(h){
@@ -91,7 +91,7 @@ function merge(a,b){
     if(!x){if(a.g.length<MAXG)a.g.push(r)}else if(r[1]!==null&&(x[1]===null||r[1]>x[1])){x[1]=r[1];x[2]=r[2]}}
   return a;
 }
-const link=()=>location.href.split("#")[0].split("?")[0]+"#p="+encode(party)+".t";
+const link=()=>location.href.split("#")[0].split("?")[0]+"?v="+VER+"#p="+encode(party)+".t";
 function save(){merge(party,valid(store.get("tio:"+party.i)));store.set("tio:"+party.i,party);store.set("tio-last",party.i);try{history.replaceState(null,"",link())}catch{}}
 const ranking=()=>party.g.filter(r=>r[1]!==null).sort((a,b)=>b[1]-a[1]);
 const medal=i=>["🥇","🥈","🥉"][i]||i+1+".";
@@ -188,26 +188,29 @@ function results(){
     party?null:btn("Crea una partida",()=>{draft={t:"",g:[]};create()}));
 }
 
-/* ---------- Cançó: síl·laba,mitjos temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ---------- */
-const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,67 !dal,4,64",
-"*po,1,67 sa,1,67 *rem_,1,69 el_,1,69 *porc_,1,67 en_,1,65 *sal,2,64",
-"*la_,1,64 ga,1,64 *lli,1,65 na_,.5,65 a_,.5,65 *la_,1,67 pas,1,67 *te,1,65 ra,1,64",
-"*el_,1,62 po,1,64 *llí_,1,65 a_,1,65 *dalt_,1,67 del_,1,65 *pi,2,64",
-"*to,1,67 ca_,1,67 *to,1,69 ca_,.5,69 el_,.5,69 *vi,1,67 o,1,62 !lí,2,60"];
-const V2=["*a,1,67 ra_,1,67 *pas,1,69 sen_,1,69 *bous_,1,67 i_,1,65 *va,1,64 ques,1,64",
-"*les_,1,64 ga,1,64 *lli,1,65 nes_,1,65 *amb_,1,67 sa,1,67 *ba,1,65 tes,1,64",
-"*ga,1,67 lli,1,67 *nons_,1,69 amb_,1,69 *sa,1,71 ba,1,71 *tons,2,72",
-"*el_,1,72 vi,1,72 *ca,1,71 ri_,1,71 *fa_,1,69 tor,1,69 !rons,2,67",
-"*la_,1,64 gui,1,64 *neu_,1,65 els_,1,65 *ha_,1,67 tas,1,67 *tat,2,69",
-"*diu_,1,69 que_,1,69 *són_,1,67 un_,1,67 *poc_,1,65 sa,1,65 *lats,2,64",
-"*Ma,1,67 ri,1,67 *e,1,69 ta_,1,69 *po,1,71 sa-hi_,1,71 *su,1,72 cre,1,72",
-"*que_,1,72 se,1,71 *ran_,1,69 un_,1,67 *poc_,1,65 mi,1,62 !llors,2,60"];
-const V3=["*tor,2,67 *rons_,2,67 *d'a,1,69 ve,1,69 *lla,1,67 na,1,64",
-"*tor,2,67 *rons_,2,67 *de_,1,69 pi,1,71 !nyó,2,72",
-"!ca,2,72 !ga_,2,69 !ti,2,67 !ó,2,64",
-"*si_,1,64 no_,.5,64 et_,.5,64 *do,1,65 na,1,65 *ré,4,67",
-"*un_,2,67 *cop_,2,69 *de_,1,71 bas,1,71 !tó,2,72"];
-const ROUNDS=[{bpm:98,l:V1},{bpm:110,l:V2},{bpm:122,l:[...V3,...V3]}];
+/* ---------- Cançó: síl·laba,temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ----------
+   Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final a tres temps. */
+const VER=3;
+const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,69 *dal,2,67",
+"*po,1,64 sa,1,64 *rem_,1,67 el_,1,67 *porc_,1,69 en_,1,69 !sal,2,67",
+"*la_,1,64 ga,1,64 *lli,1,67 na_,.5,67 a_,.5,67 *la_,1,69 pas,1,69 *te,1,67 ra,1,67",
+"*el_,1,64 po,1,64 *llí_,1,67 a_,1,67 *dalt_,1,69 del_,1,69 !pi,2,67",
+"*to,1,64 ca_,1,64 *to,1,67 ca_,.5,67 el_,.5,67 *vi,1,69 o,1,69 !lí,2,67"];
+const V2=["*a,1,64 ra_,1,64 *pas,1,67 sen_,1,67 *bous_,1,69 i_,1,69 *va,1,67 ques,1,67",
+"*les_,1,64 ga,1,64 *lli,1,67 nes_,1,67 *amb_,1,69 sa,1,69 *ba,1,67 tes,1,67",
+"*ga,1,64 lli,1,64 *nons_,1,67 amb_,1,67 *sa,1,69 ba,1,69 !tons,2,67",
+"*el_,1,64 vi,1,64 *ca,1,67 ri_,1,67 *fa_,1,69 tor,1,69 !rons,2,67",
+"*la_,1,64 gui,1,64 *neu_,1,67 els_,1,67 *ha_,1,69 tas,1,69 *tat,2,67",
+"*diu_,1,64 que_,1,64 *són_,1,67 un_,1,67 *poc_,1,69 sa,1,69 *lats,2,67",
+"*Ma,1,64 ri,1,64 *e,1,67 ta_,1,67 *po,1,69 sa-hi_,1,69 *su,1,67 cre,1,67",
+"*que_,1,65 se,1,65 *ran_,1,67 un_,1,65 *poc_,1,65 mi,1,67 !llors,2,72"];
+const V3=["*tor,1,72 *rons_,1,69 d'a,1,67 ve,1,65 *lla,1,69 na,1,67",
+"*tor,1,67 *rons_,1,67 de_,1,65 pi,1,65 !nyó,3,72",
+"!ca,1,72 ga_,1,74 ti,1,72 !ó,2,72",
+"*si_,1,67 *no_,.5,71 et_,.5,71 do,1,67 na,1,65 !ré,2,74",
+"*un_,1,67 *cop_,1,71 de_,1,74 bas,1,72 !tó,2,60"];
+/* h = segons per temps curt · m = compàs · o = primer temps dins del compàs */
+const ROUNDS=[[{h:.28,m:2,o:1,l:V1}],[{h:.245,m:2,o:0,l:V2}],[{h:.262,m:3,l:V3},{h:.225,m:3,l:V3}]];
 const TRAVEL=1.7;
 let G=null,ac=null,master=null;
 
@@ -224,22 +227,25 @@ function startGame(){
   master=ac.createDynamicsCompressor();master.connect(ac.destination);
   const notes=[],lines=[],rounds=[];let t=ac.currentTime+.6;
   ROUNDS.forEach((R,ri)=>{
-    const h=30/R.bpm;rounds.push({t,n:ri+1});
-    for(let i=0;i<4;i++)osc("square",i===3?1320:880,t+i*2*h,.07,.12);
-    t+=8*h;const t0=t;
-    for(const L of R.l){
-      const line={t,s:[]};
-      for(const tok of L.split(" ")){
-        const[w,d,m]=tok.split(","),gold=w[0]==="!",hit=gold||w[0]==="*",s0=hit?w.slice(1):w,s=s0.replace("_",""),dur=d*h;
-        const n={t,s,sp:s0.endsWith("_"),hit,gold,x:0};notes.push(n);line.s.push(n);
-        osc("triangle",hz(+m),t,Math.max(.16,dur*.95),.3);osc("sine",hz(+m+12),t,.18,.09);
-        t+=dur;
+    const p=R[0].m*R[0].h;rounds.push({t,n:ri+1});
+    for(let i=0;i<4;i++)osc("square",i===3?1320:880,t+i*p,.07,.12);
+    t+=4*p-(R[0].m===3?R[0].h:0);
+    for(const{h,m,o,l}of R){
+      const t0=t;
+      for(const L of l){
+        const line={t,s:[]};
+        for(const tok of L.split(" ")){
+          const[w,d,k]=tok.split(","),gold=w[0]==="!",hit=gold||w[0]==="*",s0=hit?w.slice(1):w,s=s0.replace("_",""),dur=d*h;
+          const n={t,s,sp:s0.endsWith("_"),hit,gold,x:0};notes.push(n);line.s.push(n);
+          osc("triangle",hz(+k),t,Math.max(.16,dur*.95),.3);osc("sine",hz(+k+12),t,.18,.09);
+          t+=dur;
+        }
+        line.e=t;lines.push(line);
       }
-      line.e=t;lines.push(line);
+      const N=Math.round((t-t0)/h);
+      if(m===2)for(let b=0;b*2<N;b++){const q=t0+b*2*h,k=b+o;osc("sine",130,q,.14,k%2?.45:.25,45);if(k%2===0)noise(q,.1,.22,1800);noise(q+h,.04,.1,7000);osc("triangle",hz([48,48,41,43][k%4]),q,.25,.2)}
+      else for(let b=0;1+b*3<N;b++){const q=t0+(1+b*3)*h;osc("sine",130,q,.14,.45,45);osc("triangle",hz(b===9?48:b%2?43:48),q,.4,.22);noise(q+h,.04,.1,7000);noise(q+2*h,.07,.16,1800)}
     }
-    const beats=Math.round((t-t0)/(2*h));
-    for(let b=0;b<beats;b++){const q=t0+b*2*h;osc("sine",130,q,.14,b%2?.25:.45,45);if(b%2)noise(q,.1,.22,1800);noise(q+h,.04,.1,7000);
-      if(b%2===0)osc("triangle",hz([48,43,45,43][(b/2|0)%4]),q,.3,.25)}
     rounds[ri].e=t;t+=1.5;
   });
   G={notes,hits:notes.filter(n=>n.hit),lines,rounds,end:t,score:0,combo:0,maxCombo:0,q:0,fx:[],toys:[],swing:-9,squash:-9,bad:-9,popped:0,done:false};
