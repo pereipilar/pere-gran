@@ -146,6 +146,12 @@ function parse(d){
     gone:Object.values(f.g?.mapValue?.fields||{}).map(x=>x.mapValue?.fields||{}).filter(q=>q.d?.booleanValue).map(q=>key(clean(q.n?.stringValue||""))),
     g:Object.values(f.g?.mapValue?.fields||{}).filter(x=>!x.mapValue?.fields?.d?.booleanValue).map(x=>{const q=x.mapValue?.fields||{};return{n:pers(q.n?.stringValue||""),raw:q.n?.stringValue,s:q.s?num(q.s):null,p:num(q.p),j:num(q.j),sum:num(q.t),o:num(q.o),ot:num(q.ot),x:(q.x?.arrayValue?.values||[]).map(v=>v.stringValue).filter(v=>/^[a-z0-9]{5,20}$/.test(v)).slice(0,30)}}).filter(x=>x.n)};
 }
+/* Altres partides obertes en aquest mòbil on hi ha el mateix nom: no cal esperar que l'organitzador obri el tauler */
+function known(n,id){
+  const out=[];try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!/^tio:/.test(k))continue;const p=valid(store.get(k));if(p&&docId(p)!==id&&p.g.some(x=>key(x[0])===key(n)))out.push(docId(p))}}catch{}
+  return out;
+}
+const others=(x,n,id)=>[...new Set([...(x?.x||[]),...known(n,id)])].filter(i=>i!==id);
 async function sync(write,played){
   if(!party)return;const p=party,id=docId();
   try{
@@ -154,7 +160,7 @@ async function sync(write,played){
     const d=parse(await req(DB+"/partides/"+id));store.set("tio-vist:"+p.i,1);cloudDoc=d;
     /* El mateix convidat en altres partides: els punts hi compten igual */
     if(played){const w=d.g.find(x=>key(x.n)===key(played.n)),m=p.g.find(x=>x[0]===played.n);
-      if(w)await Promise.allSettled(w.x.filter(o=>o!==id).map(o=>push({g:[[w.n,played.s,m?.[1]===played.s?m[2]:0]]},o,{...played,n:w.n,other:true})))}
+      if(w)await Promise.allSettled(others(w,played.n,id).map(o=>push({g:[[w.n,played.s,m?.[1]===played.s?m[2]:0]]},o,{...played,n:w.n,other:true})))}
     if(party!==p)return;
     const before=p.t+JSON.stringify(p.g);p.t=d.t;merge(p,valid({i:p.i,v:VER,t:p.t,g:d.g.map(x=>[x.n,x.s,x.p])})||{});
     if(p.g.some(x=>d.gone.includes(key(x[0])))){p.g=p.g.filter(x=>!d.gone.includes(key(x[0])));store.set("tio:"+p.i,p);
@@ -195,7 +201,7 @@ const isOpen=d=>Date.now()-d.darrer<864e5&&d.g.some(x=>x.s===null);
 const invite=p=>whats(`🪵 *${p.t}*\nEl tió us espera! Obre l'enllaç, digues qui ets i fes-lo cagar a cops de bastó.\n${link(p)}`);
 function leave(){party=me=null;try{history.replaceState(null,"",location.pathname+"?v="+WEB)}catch{}}
 /* Totes les partides (només les pot llegir l'organitzador) */
-let titles={};
+let titles={},linkErr="";
 const sameName=(t,id)=>Object.entries(titles).find(([i,x])=>i!==id&&key(x)===key(t))?.[1];
 async function fetchAll(){
   const ds=[],tk=await au.currentUser.getIdToken();let pg="";
@@ -221,12 +227,14 @@ async function relink(ds){
   }
   if(!w.size)return;
   const all=[...w].map(([d,e])=>({update:{name:DB+"/partides/"+d.id,fields:{g:{mapValue:{fields:e.g}}}},updateMask:{fieldPaths:e.mask},updateTransforms:e.tr,currentDocument:{exists:true}})),tk=await token();
-  for(let i=0;i<all.length;i+=100)await req(DB+":commit",{method:"POST",body:JSON.stringify({writes:all.slice(i,i+100)})},tk);
+  const bad=[];
+  for(const q of all)try{await req(DB+":commit",{method:"POST",body:JSON.stringify({writes:[q]})},tk)}catch(e){bad.push(`${titles[q.update.name.split("/").pop()]}: ${e.message}`)}
+  if(bad.length)throw new Error(bad.join(" · "));
 }
 async function panel(){
   leave();
   show(el("h1",{},"Tauler"),el("p",{},"Carregant les partides…"));const here=ui.firstChild;let ds=[];
-  try{ds=await fetchAll();await relink(ds).catch(()=>toast("No s'han pogut igualar els punts entre partides"))}
+  try{ds=await fetchAll();linkErr="";await relink(ds).catch(e=>{linkErr=e.message})}
   catch(e){if(ui.firstChild===here)show(el("h1",{},"Tauler"),el("p",{class:"err",role:"alert"},e.status===403?"Aquest compte no té accés al tauler. Si ets l'organitzador, comprova que les regles de Firestore estiguin publicades.":"No s'han pogut carregar les partides."),btn("Torna-ho a provar",panel,"main"),btn("Tanca la sessió",()=>out(),"link"));return}
   if(ui.firstChild!==here)return;store.set("tio-admin",1);
   ds.sort((a,b)=>b.darrer-a.darrer);
@@ -235,6 +243,7 @@ async function panel(){
     ds.some(q=>q!==d&&key(q.t)===key(d.t))?el("small",{},`Nom repetit · creada el ${new Date(d.fet).toLocaleString("ca-ES",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} · ${d.g.slice(0,6).map(x=>x.n).join(", ")}${d.g.length>6?"…":""}`):null].filter(Boolean))};
   const on=ds.filter(isOpen),off=ds.filter(d=>!isOpen(d));
   show(el("h1",{},"Tauler"),btn("Crea una partida",()=>{draft={t:"",g:[]};create()},"main"),
+    linkErr?el("p",{class:"err",role:"alert"},"No s'han pogut igualar els punts entre partides. "+linkErr):null,
     el("h2",{},"En curs"),on.length?el("div",{},...on.map(row)):el("p",{class:"soft"},"Cap partida en curs."),
     off.length?el("h2",{},"Acabades o aturades"):null,off.length?el("div",{},...off.map(row)):null,
     el("h2",{},"Estadística"),
@@ -352,10 +361,13 @@ function gamesOf(getName){
   const update=async()=>{
     const me=++turn,n=getName(),p=party;if(!n||!p)return box.replaceChildren();
     const id=docId(p),here=cloudDoc?.id===id?cloudDoc:{id,t:p.t,g:p.g.map(x=>({n:x[0],s:x[1],x:[]}))};
-    const ids=(here.g.find(x=>key(x.n)===key(n))?.x||[]).filter(i=>i!==id),got=()=>[here,...ids.map(i=>docs.get(i)?.d).filter(d=>d&&d.v===VER)];
+    const ids=others(here.g.find(x=>key(x.n)===key(n)),n,id),got=()=>[here,...ids.map(i=>docs.get(i)?.d).filter(d=>d&&d.v===VER)];
     const need=ids.filter(i=>!(Date.now()-docs.get(i)?.at<1e4));
-    draw(n,got(),need.some(i=>!docs.has(i)));if(!need.length)return;
+    draw(n,got(),need.some(i=>!docs.has(i)));
     await Promise.allSettled(need.map(async i=>{try{docs.set(i,{at:Date.now(),d:parse(await req(DB+"/partides/"+i))})}catch(e){if(e.status===404)docs.set(i,{at:Date.now(),d:null})}}));
+    if(me!==turn||!box.isConnected)return;
+    const all=got().map(d=>({d,x:d.g.find(q=>key(q.n)===key(n))})).filter(q=>q.x),top=all.reduce((a,q)=>q.x.s!==null&&(!a||q.x.s>a.s)?q.x:a,null);
+    if(top&&cloudDoc?.id===id)for(const{d,x}of all)if(x.s===null||x.s<top.s)try{await push({g:[[x.n,top.s,top.p]]},d.id);x.s=top.s;x.p=top.p;if(d.id===id)sync(false)}catch{}
     if(me===turn&&box.isConnected)draw(n,got(),false);
   };
   return[box,update];
@@ -439,7 +451,7 @@ function results(){
 
 /* ---------- Cançó: síl·laba,temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ----------
    Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final llarg-curt-curt. */
-const VER=4,WEB=17; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
+const VER=4,WEB=18; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
 const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,69 *dal,2,67",
 "*po,1,64 sa,1,64 *rem_,1,67 el_,1,67 *porc_,1,69 en_,1,69 !sal,2,67",
 "*la_,1,64 ga,1,64 *lli,1,67 na_,.5,67 a_,.5,67 *la_,1,69 pas,1,69 *te,1,67 ra,1,67",
