@@ -137,7 +137,7 @@ async function push(p,id,played,title){
 }
 function parse(d){
   const f=d.fields||{},num=x=>x?Number(x.integerValue??x.doubleValue??0):0;
-  return{id:d.name.split("/").pop(),t:nom(f.t?.stringValue),v:num(f.v),creat:num(f.creat),darrer:Date.parse(f.darrer?.timestampValue)||0,
+  return{id:d.name.split("/").pop(),fet:Date.parse(d.createTime)||0,t:nom(f.t?.stringValue),v:num(f.v),creat:num(f.creat),darrer:Date.parse(f.darrer?.timestampValue)||0,
     gone:Object.values(f.g?.mapValue?.fields||{}).map(x=>x.mapValue?.fields||{}).filter(q=>q.d?.booleanValue).map(q=>key(clean(q.n?.stringValue||""))),
     g:Object.values(f.g?.mapValue?.fields||{}).filter(x=>!x.mapValue?.fields?.d?.booleanValue).map(x=>{const q=x.mapValue?.fields||{};return{n:pers(q.n?.stringValue||""),raw:q.n?.stringValue,s:q.s?num(q.s):null,p:num(q.p),j:num(q.j),sum:num(q.t),o:num(q.o),ot:num(q.ot),x:(q.x?.arrayValue?.values||[]).map(v=>v.stringValue).filter(v=>/^[a-z0-9]{5,20}$/.test(v)).slice(0,30)}}).filter(x=>x.n)};
 }
@@ -145,8 +145,8 @@ async function sync(write,played){
   if(!party)return;const p=party,id=docId();
   try{
     /* El nom només el posa l'organitzador; els altres mòbils el reben */
-    if(write)try{await push(p,id,played)}catch(e){if(![400,403,404,409].includes(e.status)||!au?.currentUser)throw e;await push(p,id,played,true)}
-    const d=parse(await req(DB+"/partides/"+id));
+    if(write)try{await push(p,id,played)}catch(e){if(![400,403,404,409].includes(e.status)||!au?.currentUser||store.get("tio-vist:"+p.i))throw e;await push(p,id,played,true)}
+    const d=parse(await req(DB+"/partides/"+id));store.set("tio-vist:"+p.i,1);
     /* El mateix convidat en altres partides: els punts hi compten igual */
     if(played){const w=d.g.find(x=>key(x.n)===key(played.n)),m=p.g.find(x=>x[0]===played.n);
       if(w)await Promise.allSettled(w.x.filter(o=>o!==id).map(o=>push({g:[[w.n,played.s,m?.[1]===played.s?m[2]:0]]},o,{...played,n:w.n,other:true})))}
@@ -191,6 +191,7 @@ const invite=p=>whats(`🪵 *${p.t}*\nEl tió us espera! Obre l'enllaç, digues 
 function leave(){party=me=null;try{history.replaceState(null,"",location.pathname+"?v="+WEB)}catch{}}
 /* Totes les partides (només les pot llegir l'organitzador) */
 let titles={};
+const sameName=(t,id)=>Object.entries(titles).find(([i,x])=>i!==id&&key(x)===key(t))?.[1];
 async function fetchAll(){
   const ds=[],tk=await au.currentUser.getIdToken();let pg="";
   do{const q=await req(DB+"/partides?pageSize=100"+(pg?"&pageToken="+encodeURIComponent(pg):""),{},tk);ds.push(...(q.documents||[]).map(parse));pg=q.nextPageToken}while(pg&&ds.length<1000);
@@ -225,7 +226,8 @@ async function panel(){
   if(ui.firstChild!==here)return;store.set("tio-admin",1);
   ds.sort((a,b)=>b.darrer-a.darrer);
   const all=ds.flatMap(d=>d.g.map(x=>({...x,d}))),pl=all.filter(x=>x.s!==null),j=all.reduce((a,x)=>a+x.j-x.o,0),sum=all.reduce((a,x)=>a+x.sum-x.ot,0),top=pl.filter(x=>x.d.v===VER).sort((a,b)=>b.s-a.s)[0];
-  const row=d=>{const n=d.g.filter(x=>x.s!==null).length;return el("button",{type:"button",class:"game",onclick:()=>detail(d)},d.t,el("small",{},`Han jugat ${n} de ${d.g.length} · ${ago(d.darrer)}`))};
+  const row=d=>{const n=d.g.filter(x=>x.s!==null).length;return el("button",{type:"button",class:"game",onclick:()=>detail(d)},...[d.t,el("small",{},`Han jugat ${n} de ${d.g.length} · ${ago(d.darrer)}`),
+    ds.some(q=>q!==d&&key(q.t)===key(d.t))?el("small",{},`Nom repetit · creada el ${new Date(d.fet).toLocaleString("ca-ES",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} · ${d.g.slice(0,6).map(x=>x.n).join(", ")}${d.g.length>6?"…":""}`):null].filter(Boolean))};
   const on=ds.filter(isOpen),off=ds.filter(d=>!isOpen(d));
   show(el("h1",{},"Tauler"),btn("Crea una partida",()=>{draft={t:"",g:[]};create()},"main"),
     el("h2",{},"En curs"),on.length?el("div",{},...on.map(row)):el("p",{class:"soft"},"Cap partida en curs."),
@@ -243,7 +245,7 @@ function detail(d,msg){
     body.replaceChildren(
       el("div",{class:"stats"},st(`${rk.length} de ${d.g.length}`,"han jugat"),st(fmt(d.g.reduce((a,x)=>a+plays(x),0)),"cançons jugades"),st(j?fmt(Math.round(sum/j)):"–","punts de mitjana"),st(ago(d.darrer),"darrera activitat")),
       el("h2",{},"Classificació"),
-      rk.length?el("ol",{class:"rank"},...rk.map((x,k)=>el("li",{},el("span",{},medal(k)),el("b",{},x.n,el("small",{},`Ha jugat ${cops(plays(x))} · ${x.p}% de ritme`+(x.j>1?` · mitjana ${fmt(Math.round(x.sum/x.j))}`:"")+(x.x.some(i=>titles[i])?` · també puntua a ${x.x.map(i=>titles[i]).filter(Boolean).join(", ")}`:""))),el("span",{},fmt(x.s))))):el("p",{class:"soft"},"Encara no ha jugat ningú."),
+      rk.length?el("ol",{class:"rank"},...rk.map((x,k)=>el("li",{},el("span",{},medal(k)),el("b",{},x.n,el("small",{},`Ha jugat ${cops(plays(x))} · ${x.p}% de ritme`+(x.j>1?` · mitjana ${fmt(Math.round(x.sum/x.j))}`:"")+(x.x.some(i=>titles[i])?` · també puntua a ${[...new Set(x.x.map(i=>titles[i]).filter(Boolean))].join(", ")}`:""))),el("span",{},fmt(x.s))))):el("p",{class:"soft"},"Encara no ha jugat ningú."),
       el("p",{class:"soft",style:"margin-top:10px"},miss.length?"Encara no han jugat: "+miss.join(", "):"Ja ha jugat tothom."));
   };
   const chips=el("ul",{class:"chips"});
@@ -269,8 +271,9 @@ function detail(d,msg){
     ren=el("form",{hidden:true,async onsubmit(e){e.preventDefault();const n=clean(nt.value);ne.hidden=true;
       if(!n){ne.textContent="Escriu un nom.";ne.hidden=false;return}
       if(n===d.t)return close();
+      if(sameName(n,d.id)){ne.textContent="Ja tens una altra partida amb aquest nom.";ne.hidden=false;return}
       ok.disabled=true;
-      try{await push({t:n,g:[]},d.id,null,true);d.t=n;const k="tio:"+d.id.replace(/v\d+$/,""),l=store.get(k);if(l){l.t=n;store.set(k,l)}draw();close();toast("Nom canviat")}
+      try{await push({t:n,g:[]},d.id,null,true);d.t=n;const k="tio:"+d.id.replace(/v\d+$/,""),l=store.get(k);if(l){l.t=n;store.set(k,l)}draw();close();titles[d.id]=n;toast("Nom canviat")}
       catch{ne.textContent="No s'ha pogut canviar el nom. Torna-ho a provar.";ne.hidden=false}finally{ok.disabled=false}}},
       el("label",{for:"ren"},"Nom de la partida"),el("div",{class:"row"},nt,ok),ne,btn("Cancel·la",close,"link"));
   draw();
@@ -318,9 +321,12 @@ function create(){
       if(!draft.g.length){err.textContent="Afegeix almenys un convidat.";err.hidden=false;name.focus();return}
       publish()},"main"),
     btn("Enrere",panel,"link"));
+  const pid=Array.from(crypto.getRandomValues(new Uint8Array(9)),b=>(b%36).toString(36)).join("");let sent=false;
   const publish=async()=>{
-    const p=valid({i:Array.from(crypto.getRandomValues(new Uint8Array(9)),b=>(b%36).toString(36)).join(""),v:VER,t:draft.t,g:draft.g.map(n=>[n])}),b=ui.querySelector("button.main");b.disabled=true;err.hidden=true;
-    try{await push(p,docId(p),null,true);const d=parse(await req(DB+"/partides/"+docId(p)));store.set("tio:"+p.i,p);await fetchAll().then(relink).catch(()=>{});detail(await req(DB+"/partides/"+docId(p)).then(parse).catch(()=>d),"Partida a punt! Envia-la al grup: cadascú obre l'enllaç, tria el seu nom i juga des del seu mòbil.")}
+    const same=sameName(nom(draft.t),pid+"v"+VER);
+    if(same&&!sent){err.textContent=`Ja tens una partida que es diu «${same}». Posa-hi un altre nom per no confondre-les.`;err.hidden=false;title.focus();return}
+    const p=valid({i:pid,v:VER,t:draft.t,g:draft.g.map(n=>[n])}),b=ui.querySelector("button.main");b.disabled=true;err.hidden=true;
+    try{sent=true;await push(p,docId(p),null,true);const d=parse(await req(DB+"/partides/"+docId(p)));store.set("tio:"+p.i,p);await fetchAll().then(relink).catch(()=>{});detail(await req(DB+"/partides/"+docId(p)).then(parse).catch(()=>d),"Partida a punt! Envia-la al grup: cadascú obre l'enllaç, tria el seu nom i juga des del seu mòbil.")}
     catch{b.disabled=false;err.textContent="No s'ha pogut crear la partida. Mira la connexió i torna-ho a provar.";err.hidden=false}};
 }
 function join(){
@@ -401,7 +407,7 @@ function results(){
 
 /* ---------- Cançó: síl·laba,temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ----------
    Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final llarg-curt-curt. */
-const VER=4,WEB=15; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
+const VER=4,WEB=16; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
 const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,69 *dal,2,67",
 "*po,1,64 sa,1,64 *rem_,1,67 el_,1,67 *porc_,1,69 en_,1,69 !sal,2,67",
 "*la_,1,64 ga,1,64 *lli,1,67 na_,.5,67 a_,.5,67 *la_,1,69 pas,1,69 *te,1,67 ra,1,67",
