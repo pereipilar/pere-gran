@@ -53,6 +53,7 @@ ol.rank{list-style:none;margin:8px 0 0;padding:0}
 .stats div{background:#f3dfae;border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.25}
 .stats b{display:block;font:400 26px/1.1 Lilita,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 button.game{text-align:left;overflow-wrap:anywhere}button.game small,.rank small{display:block;font-weight:600;color:var(--soft);font-size:14px}
+button.edit{width:auto;padding:0;margin:-4px 0 6px;display:block}
 button.danger{color:var(--redd)}button:disabled{opacity:.5}
 .gift{display:flex;gap:14px;align-items:center;background:#f3dfae;border-radius:14px;padding:12px 14px;margin:12px 0}
 .gift i{font-style:normal;font-size:40px;line-height:1}
@@ -122,8 +123,8 @@ async function req(path,o={},tk){
     if(!q.ok){let m="";try{m=(await q.json()).error.message}catch{}throw Object.assign(new Error("HTTP "+q.status+" "+m.slice(0,300)),{status:q.status})}return await q.json()}finally{clearTimeout(x)}
 }
 /* played = punts d'una jugada acabada d'ara; màxims i sumes els fa el servidor, així dos mòbils no es trepitgen */
-async function push(p,id,played){
-  const g={},mask=["t","v","creat"],tr=[{fieldPath:"darrer",setToServerValue:"REQUEST_TIME"}];
+async function push(p,id,played,title){
+  const g={},mask=title?["t","v","creat"]:["v","creat"],tr=[{fieldPath:"darrer",setToServerValue:"REQUEST_TIME"}];
   for(const[n,s,q]of p.g){const k=fk(n);g[k]={mapValue:{fields:{n:{stringValue:n}}}};mask.push(`g.${k}.n`);
     if(s!==null)tr.push({fieldPath:`g.${k}.s`,maximum:int(s)},{fieldPath:`g.${k}.p`,maximum:int(q)})}
   if(played){const k=fk(played.n);tr.push({fieldPath:`g.${k}.j`,increment:int(1)},{fieldPath:`g.${k}.t`,increment:int(played.s)})}
@@ -137,10 +138,11 @@ function parse(d){
 async function sync(write,played){
   if(!party)return;const p=party,id=docId();
   try{
-    if(write)await push(p,id,played);
+    /* El nom només el posa l'organitzador; els altres mòbils el reben */
+    if(write)try{await push(p,id,played)}catch(e){if(e.status!==403||!au?.currentUser)throw e;await push(p,id,played,true)}
     const d=parse(await req(DB+"/partides/"+id));if(party!==p)return;
-    const before=JSON.stringify(p.g);merge(p,valid({i:p.i,v:VER,t:p.t,g:d.g.map(x=>[x.n,x.s,x.p])})||{});
-    const was=net;net="ok";if(JSON.stringify(p.g)!==before)save();else if(was==="ok")return;live?.()
+    const before=p.t+JSON.stringify(p.g);p.t=d.t;merge(p,valid({i:p.i,v:VER,t:p.t,g:d.g.map(x=>[x.n,x.s,x.p])})||{});
+    const was=net;net="ok";if(p.t+JSON.stringify(p.g)!==before)save();else if(was==="ok")return;live?.()
   }catch(e){/* els punts ja són al mòbil i a l'enllaç */net=e.status?e.message:"off";live?.()}
 }
 setInterval(()=>{if(ui.hidden||document.hidden||polls++>=60)return;if(poller)poller();else if(party&&live)sync(false)},12000);
@@ -194,8 +196,8 @@ async function panel(){
 }
 /* Una partida per dins: resultats, vegades, convidats nous i eliminar */
 function detail(d,msg){
-  const old=d.v!==VER,body=el("div"),err=el("p",{class:"err",role:"alert",hidden:true});
-  const draw=()=>{
+  const old=d.v!==VER,body=el("div"),h=el("h1",{}),err=el("p",{class:"err",role:"alert",hidden:true});
+  const draw=()=>{h.textContent=d.t;
     const rk=d.g.filter(x=>x.s!==null).sort((a,b)=>b.s-a.s),miss=d.g.filter(x=>x.s===null).map(x=>x.n),j=d.g.reduce((a,x)=>a+x.j,0),sum=d.g.reduce((a,x)=>a+x.sum,0);
     body.replaceChildren(
       el("div",{class:"stats"},st(`${rk.length} de ${d.g.length}`,"han jugat"),st(fmt(d.g.reduce((a,x)=>a+plays(x),0)),"cançons jugades"),st(j?fmt(Math.round(sum/j)):"–","punts de mitjana"),st(ago(d.darrer),"darrera activitat")),
@@ -211,8 +213,18 @@ function detail(d,msg){
     send.disabled=true;
     try{await push({t:d.t,g},d.id);name.value="";toast(g.length===1?`${g[0][0]} ja hi és`:`${g.length} convidats afegits`);await refresh()}
     catch{err.textContent="No s'ha pogut afegir. Torna-ho a provar.";err.hidden=false}finally{send.disabled=false}};
+  const nt=el("input",{id:"ren",maxlength:20,autocomplete:"off",enterkeyhint:"done"}),ne=el("p",{class:"err",role:"alert",hidden:true}),
+    edit=btn("Canvia el nom",()=>{nt.value=d.t;ne.hidden=true;ren.hidden=false;edit.hidden=true;nt.focus();nt.select()},"link edit"),
+    close=()=>{ren.hidden=true;edit.hidden=false},ok=el("button",{type:"submit"},"Desa"),
+    ren=el("form",{hidden:true,async onsubmit(e){e.preventDefault();const n=clean(nt.value);ne.hidden=true;
+      if(!n){ne.textContent="Escriu un nom.";ne.hidden=false;return}
+      if(n===d.t)return close();
+      ok.disabled=true;
+      try{await push({t:n,g:[]},d.id,null,true);d.t=n;const k="tio:"+d.id.replace(/v\d+$/,""),l=store.get(k);if(l){l.t=n;store.set(k,l)}draw();close();toast("Nom canviat")}
+      catch{ne.textContent="No s'ha pogut canviar el nom. Torna-ho a provar.";ne.hidden=false}finally{ok.disabled=false}}},
+      el("label",{for:"ren"},"Nom de la partida"),el("div",{class:"row"},nt,ok),ne,btn("Cancel·la",close,"link"));
   draw();
-  show(el("h1",{},d.t),msg?el("p",{},msg):null,
+  show(h,old?null:edit,old?null:ren,msg?el("p",{},msg):null,
     old?null:btn("Envia al WhatsApp",()=>invite(toParty(d)),"wa"),
     old?el("p",{class:"soft"},"Aquesta partida és d'una versió anterior de la cançó i ja no s'hi pot jugar."):null,
     body,
@@ -258,7 +270,7 @@ function create(){
     btn("Enrere",panel,"link"));
   const publish=async()=>{
     const p=valid({i:Array.from(crypto.getRandomValues(new Uint8Array(9)),b=>(b%36).toString(36)).join(""),v:VER,t:draft.t,g:draft.g.map(n=>[n])}),b=ui.querySelector("button.main");b.disabled=true;err.hidden=true;
-    try{await push(p,docId(p));const d=parse(await req(DB+"/partides/"+docId(p)));store.set("tio:"+p.i,p);detail(d,"Partida a punt! Envia-la al grup: cadascú obre l'enllaç, tria el seu nom i juga des del seu mòbil.")}
+    try{await push(p,docId(p),null,true);const d=parse(await req(DB+"/partides/"+docId(p)));store.set("tio:"+p.i,p);detail(d,"Partida a punt! Envia-la al grup: cadascú obre l'enllaç, tria el seu nom i juga des del seu mòbil.")}
     catch{b.disabled=false;err.textContent="No s'ha pogut crear la partida. Mira la connexió i torna-ho a provar.";err.hidden=false}};
 }
 function join(){
@@ -269,7 +281,8 @@ function join(){
   if(saved&&party.g.some(r=>r[0]===saved))sel.value=saved;
   const inp=el("input",{maxlength:20,placeholder:"Escriu el teu nom","aria-label":"El teu nom",autocomplete:"off",hidden:true,style:"margin-top:8px"}),err=el("p",{class:"err",role:"alert",hidden:true});
   sel.addEventListener("change",()=>{err.hidden=true;inp.hidden=sel.value!==NEW;if(!inp.hidden)inp.focus()});
-  show(el("h1",{},party.t),
+  const h=el("h1",{},party.t);
+  show(h,
     el("label",{for:"who"},"Qui ets?"),sel,inp,err,
     el("p",{style:"margin-top:16px"},"Toca la pantalla just quan cada bola arribi a l'anella. Encadena encerts per multiplicar els punts. Les daurades valen el doble i els cops en fals resten."),
     el("p",{class:"soft"},"Apuja el volum i treu el mode silenci."),
@@ -279,7 +292,7 @@ function join(){
       me=n;store.set("tio-me:"+party.i,n);save();sync(true);startGame()},"main"),
     btn("Mira la classificació",board),
     store.get("tio-admin")?btn("Tauler de l'organitzador",admin,"link"):null);
-  live=()=>{if(document.activeElement===sel)return;const v=sel.value;sel.replaceChildren(...opts());sel.value=v};
+  live=()=>{h.textContent=party.t;if(document.activeElement===sel)return;const v=sel.value;sel.replaceChildren(...opts());sel.value=v};
   sync(true);
 }
 function rankList(){return el("ol",{class:"rank"},...ranking().map((r,i)=>el("li",{class:r[0]===me?"me":""},el("span",{},medal(i)),el("b",{},r[0]),el("span",{},fmt(r[1])))))}
@@ -338,7 +351,7 @@ function results(){
 
 /* ---------- Cançó: síl·laba,temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ----------
    Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final llarg-curt-curt. */
-const VER=4,WEB=11; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
+const VER=4,WEB=12; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
 const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,69 *dal,2,67",
 "*po,1,64 sa,1,64 *rem_,1,67 el_,1,67 *porc_,1,69 en_,1,69 !sal,2,67",
 "*la_,1,64 ga,1,64 *lli,1,67 na_,.5,67 a_,.5,67 *la_,1,69 pas,1,69 *te,1,67 ra,1,67",
