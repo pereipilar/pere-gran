@@ -188,11 +188,26 @@ function results(){
     party?null:btn("Crea una partida",()=>{draft={t:"",g:[]};create()}));
 }
 
-/* ---------- Cançó: síl·laba,mitjos temps,nota MIDI · * = cop · ! = cop daurat ---------- */
-const A=["*Ca,2,67 *ga,2,64 ti,1,67 *ó,3,64","*a,1,67 ve,1,67 *lla,1,69 nes,1,69 i,1,67 tor,1,67 *ró,2,64","*si,1,67 no,1,67 *vols,1,69 ca,1,69 *gar,4,67","et,1,67 da,1,67 *ré,1,69 un,1,67 *cop,1,64 de,.5,62 bas,.5,62 !tó,2,60"];
-const B=["*Ca,2,67 *ga,2,64 ti,1,67 *ó,3,64","*ti,1,67 ó,1,67 *de,1,69 Na,1,69 *dal,3,72 no,1,67","*ca,1,72 guis,1,72 *a,1,71 ren,1,71 *ga,2,69 des,1,69 que,1,67","*són,2,67 *mas,1,65 sa,.5,65 sa,.5,65 *la,2,64 *des,2,64","*ca,2,62 ga,1,64 tor,1,65 *rons,3,67 que,1,67","*són,2,69 *més,2,71 !bons,4,72"];
-const F=["*Ca,2,72 *ga,2,72 *ti,2,74 !ó,2,76","!Ca,2,72 !ga,2,74 !ti,2,76 !ó,6,79"];
-const ROUNDS=[{bpm:98,l:A},{bpm:112,l:B},{bpm:128,l:[...A,...B,...F]}];
+/* ---------- Cançó: síl·laba,mitjos temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ---------- */
+const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,67 !dal,4,64",
+"*po,1,67 sa,1,67 *rem_,1,69 el_,1,69 *porc_,1,67 en_,1,65 *sal,2,64",
+"*la_,1,64 ga,1,64 *lli,1,65 na_,.5,65 a_,.5,65 *la_,1,67 pas,1,67 *te,1,65 ra,1,64",
+"*el_,1,62 po,1,64 *llí_,1,65 a_,1,65 *dalt_,1,67 del_,1,65 *pi,2,64",
+"*to,1,67 ca_,1,67 *to,1,69 ca_,.5,69 el_,.5,69 *vi,1,67 o,1,62 !lí,2,60"];
+const V2=["*a,1,67 ra_,1,67 *pas,1,69 sen_,1,69 *bous_,1,67 i_,1,65 *va,1,64 ques,1,64",
+"*les_,1,64 ga,1,64 *lli,1,65 nes_,1,65 *amb_,1,67 sa,1,67 *ba,1,65 tes,1,64",
+"*ga,1,67 lli,1,67 *nons_,1,69 amb_,1,69 *sa,1,71 ba,1,71 *tons,2,72",
+"*el_,1,72 vi,1,72 *ca,1,71 ri_,1,71 *fa_,1,69 tor,1,69 !rons,2,67",
+"*la_,1,64 gui,1,64 *neu_,1,65 els_,1,65 *ha_,1,67 tas,1,67 *tat,2,69",
+"*diu_,1,69 que_,1,69 *són_,1,67 un_,1,67 *poc_,1,65 sa,1,65 *lats,2,64",
+"*Ma,1,67 ri,1,67 *e,1,69 ta_,1,69 *po,1,71 sa-hi_,1,71 *su,1,72 cre,1,72",
+"*que_,1,72 se,1,71 *ran_,1,69 un_,1,67 *poc_,1,65 mi,1,62 !llors,2,60"];
+const V3=["*tor,2,67 *rons_,2,67 *d'a,1,69 ve,1,69 *lla,1,67 na,1,64",
+"*tor,2,67 *rons_,2,67 *de_,1,69 pi,1,71 !nyó,2,72",
+"!ca,2,72 !ga_,2,69 !ti,2,67 !ó,2,64",
+"*si_,1,64 no_,.5,64 et_,.5,64 *do,1,65 na,1,65 *ré,4,67",
+"*un_,2,67 *cop_,2,69 *de_,1,71 bas,1,71 !tó,2,72"];
+const ROUNDS=[{bpm:98,l:V1},{bpm:110,l:V2},{bpm:122,l:[...V3,...V3]}];
 const TRAVEL=1.7;
 let G=null,ac=null,master=null;
 
@@ -215,8 +230,8 @@ function startGame(){
     for(const L of R.l){
       const line={t,s:[]};
       for(const tok of L.split(" ")){
-        const[w,d,m]=tok.split(","),gold=w[0]==="!",hit=gold||w[0]==="*",s=hit?w.slice(1):w,dur=d*h;
-        const n={t,s,hit,gold,x:0};notes.push(n);line.s.push(n);
+        const[w,d,m]=tok.split(","),gold=w[0]==="!",hit=gold||w[0]==="*",s0=hit?w.slice(1):w,s=s0.replace("_",""),dur=d*h;
+        const n={t,s,sp:s0.endsWith("_"),hit,gold,x:0};notes.push(n);line.s.push(n);
         osc("triangle",hz(+m),t,Math.max(.16,dur*.95),.3);osc("sine",hz(+m+12),t,.18,.09);
         t+=dur;
       }
@@ -357,9 +372,7 @@ function frame(ms){
   const r=G.rounds.find(r=>t<r.e);if(r&&t<r.t+1.7&&t>r.t-1.2)text(["Primera ronda","Més de pressa!","A tota castanya!"][r.n-1],cx,H*.3,40*u,"#ffd36b","Lilita","center",8);
   if(t>G.end&&!G.done){G.done=true;results()}
 }
-/* Torna a ajuntar les síl·labes en paraules */
-const WORDS="Caga tió avellanes i torró si no vols cagar et daré un cop de bastó tió de Nadal no caguis arengades que són massa salades caga torrons que són més bons".split(" "),WSET=new Set(WORDS.map(w=>w.toLowerCase()));
-function joinSyl(l){if(l.j)return l.j;const out=[];let w="";for(const n of l.s){w+=n.s;const e=WSET.has(w.toLowerCase())&&!(w==="no"&&0);out.push([n.s+(e?" ":""),n]);if(e)w=""}if(out.length)out[out.length-1][0]=out[out.length-1][0].trimEnd();return l.j=out}
+const joinSyl=l=>l.s.map(n=>[n.s+(n.sp?" ":""),n]);
 
 /* ---------- Arrencada ---------- */
 function boot(){
