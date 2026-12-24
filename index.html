@@ -52,6 +52,11 @@ ol.rank{list-style:none;margin:8px 0 0;padding:0}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
 .stats div{background:#f3dfae;border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.25}
 .stats b{display:block;font:400 26px/1.1 Lilita,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.mine{background:#f3dfae;border-radius:12px;margin-top:8px;padding:0 12px}.mine[open]{padding-bottom:10px}
+.mine summary{display:flex;gap:10px;align-items:center;min-height:48px;cursor:pointer;list-style:none}.mine summary::-webkit-details-marker{display:none}
+.mine summary b{flex:1;overflow-wrap:anywhere}.mine summary span{font:400 19px/1 Lilita,sans-serif;color:var(--red);white-space:nowrap}
+.mine summary::after{content:"";width:9px;height:9px;border:solid var(--ink);border-width:0 3px 3px 0;transform:translateY(-3px) rotate(45deg);flex:none}.mine[open] summary::after{transform:translateY(2px) rotate(225deg)}
+.mine .rank{margin:0}.mine .rank li.me{background:var(--paper)}.mine .rank span:first-child{width:34px}.mine p{margin:8px 0 0}
 button.game{text-align:left;overflow-wrap:anywhere}button.game small,.rank small{display:block;font-weight:600;color:var(--soft);font-size:14px}
 button.edit{width:auto;padding:0;margin:-4px 0 6px;display:block}
 button.danger{color:var(--redd)}button:disabled{opacity:.5}
@@ -120,7 +125,7 @@ const FB={apiKey:"AIzaSyBMr8FVlfFdd-MD7ssz-a9oqwrdDK5pRgo",authDomain:"t2iodenad
 const DB="projects/"+FB.projectId+"/databases/(default)/documents",API="https://firestore.googleapis.com/v1/";
 const docId=(p=party)=>p.i+"v"+VER,fk=n=>"k"+[...new TextEncoder().encode(key(n))].map(b=>b.toString(16).padStart(2,"0")).join("");
 const int=n=>({integerValue:String(n)});
-let live=null,poller=null,polls=0,net="";
+let cloudDoc=null,live=null,poller=null,polls=0,net="";
 async function req(path,o={},tk){
   const c=new AbortController,x=setTimeout(()=>c.abort(),9000);
   try{const q=await fetch(API+path+(path.includes("?")?"&":"?")+"key="+FB.apiKey,{...o,signal:c.signal,headers:tk?{Authorization:"Bearer "+tk}:{}});
@@ -146,7 +151,7 @@ async function sync(write,played){
   try{
     /* El nom només el posa l'organitzador; els altres mòbils el reben */
     if(write)try{await push(p,id,played)}catch(e){if(![400,403,404,409].includes(e.status)||!au?.currentUser||store.get("tio-vist:"+p.i))throw e;await push(p,id,played,true)}
-    const d=parse(await req(DB+"/partides/"+id));store.set("tio-vist:"+p.i,1);
+    const d=parse(await req(DB+"/partides/"+id));store.set("tio-vist:"+p.i,1);cloudDoc=d;
     /* El mateix convidat en altres partides: els punts hi compten igual */
     if(played){const w=d.g.find(x=>key(x.n)===key(played.n)),m=p.g.find(x=>x[0]===played.n);
       if(w)await Promise.allSettled(w.x.filter(o=>o!==id).map(o=>push({g:[[w.n,played.s,m?.[1]===played.s?m[2]:0]]},o,{...played,n:w.n,other:true})))}
@@ -329,6 +334,32 @@ function create(){
     try{sent=true;await push(p,docId(p),null,true);const d=parse(await req(DB+"/partides/"+docId(p)));store.set("tio:"+p.i,p);await fetchAll().then(relink).catch(()=>{});detail(await req(DB+"/partides/"+docId(p)).then(parse).catch(()=>d),"Partida a punt! Envia-la al grup: cadascú obre l'enllaç, tria el seu nom i juga des del seu mòbil.")}
     catch{b.disabled=false;err.textContent="No s'ha pogut crear la partida. Mira la connexió i torna-ho a provar.";err.hidden=false}};
 }
+const ord=n=>n+(["","r","n","r","t"][n]||"è");
+/* Les partides d'un convidat: posició a cada grup i classificació desplegable */
+function gamesOf(getName){
+  const box=el("div"),open=new Set,docs=new Map;let turn=0;
+  const draw=(n,list,wait)=>{
+    const rows=list.map(d=>{
+      const rk=d.g.filter(x=>x.s!==null).sort((a,b)=>b.s-a.s),x=d.g.find(q=>key(q.n)===key(n));if(!x)return null;
+      const pos=y=>1+rk.filter(q=>q.s>y.s).length,miss=d.g.filter(q=>q.s===null).map(q=>q.n);
+      const e=el("details",{class:"mine",open:open.has(d.id)},
+        el("summary",{},el("b",{},d.t),el("span",{},x.s===null?"Per jugar":`${ord(pos(x))} de ${rk.length}`)),
+        rk.length?el("ol",{class:"rank"},...rk.map(q=>el("li",{class:q===x?"me":""},el("span",{},ord(pos(q))),el("b",{},q.n),el("span",{},fmt(q.s))))):el("p",{class:"soft"},"Encara no ha jugat ningú."),
+        miss.length?el("p",{class:"soft"},"Falten: "+miss.join(", ")):null);
+      e.addEventListener("toggle",()=>e.open?open.add(d.id):open.delete(d.id));return e}).filter(Boolean);
+    box.replaceChildren(...(rows.length?[el("h2",{},rows.length>1?"Les teves partides":"La teva partida"),...rows]:[]),...(wait?[el("p",{class:"soft"},"Buscant les altres partides…")]:[]));
+  };
+  const update=async()=>{
+    const me=++turn,n=getName(),p=party;if(!n||!p)return box.replaceChildren();
+    const id=docId(p),here=cloudDoc?.id===id?cloudDoc:{id,t:p.t,g:p.g.map(x=>({n:x[0],s:x[1],x:[]}))};
+    const ids=(here.g.find(x=>key(x.n)===key(n))?.x||[]).filter(i=>i!==id),got=()=>[here,...ids.map(i=>docs.get(i)?.d).filter(d=>d&&d.v===VER)];
+    const need=ids.filter(i=>!(Date.now()-docs.get(i)?.at<1e4));
+    draw(n,got(),need.some(i=>!docs.has(i)));if(!need.length)return;
+    await Promise.allSettled(need.map(async i=>{try{docs.set(i,{at:Date.now(),d:parse(await req(DB+"/partides/"+i))})}catch(e){if(e.status===404)docs.set(i,{at:Date.now(),d:null})}}));
+    if(me===turn&&box.isConnected)draw(n,got(),false);
+  };
+  return[box,update];
+}
 function join(){
   const saved=store.get("tio-me:"+party.i),NEW="\u0001";
   const opts=()=>[el("option",{value:""},"Tria el teu nom"),
@@ -336,10 +367,11 @@ function join(){
     party.g.length<MAXG?el("option",{value:NEW},"No hi soc, m'hi afegeixo"):null].filter(Boolean),sel=el("select",{id:"who"},...opts());
   const mine=saved&&party.g.find(r=>key(r[0])===key(saved));if(mine)sel.value=mine[0];
   const inp=el("input",{maxlength:20,autocapitalize:"words",placeholder:"Escriu el teu nom","aria-label":"El teu nom",autocomplete:"off",hidden:true,style:"margin-top:8px"}),err=el("p",{class:"err",role:"alert",hidden:true});
-  sel.addEventListener("change",()=>{err.hidden=true;inp.hidden=sel.value!==NEW;if(!inp.hidden)inp.focus()});
+  const[games,showGames]=gamesOf(()=>sel.value===NEW?"":sel.value);
+  sel.addEventListener("change",()=>{showGames();err.hidden=true;inp.hidden=sel.value!==NEW;if(!inp.hidden)inp.focus()});
   const h=el("h1",{},party.t);
   show(h,
-    el("label",{for:"who"},"Qui ets?"),sel,inp,err,
+    el("label",{for:"who"},"Qui ets?"),sel,inp,err,games,
     el("p",{style:"margin-top:16px"},"Toca la pantalla just quan cada bola arribi a l'anella. Encadena encerts per multiplicar els punts. Les daurades valen el doble i els cops en fals resten."),
     el("p",{class:"soft"},"Apuja el volum i treu el mode silenci."),
     btn("Juga",()=>{let n=sel.value;
@@ -348,8 +380,8 @@ function join(){
       me=n;store.set("tio-me:"+party.i,n);save();sync(true);startGame()},"main"),
     btn("Mira la classificació",board),
     store.get("tio-admin")?btn("Tauler de l'organitzador",admin,"link"):null);
-  live=()=>{h.textContent=party.t;if(document.activeElement===sel)return;const v=sel.value;sel.replaceChildren(...opts());sel.value=v};
-  sync(true);
+  live=()=>{h.textContent=party.t;if(document.activeElement===sel)return;const v=sel.value;sel.replaceChildren(...opts());sel.value=v;if(sel.selectedIndex<0)sel.value="";showGames()};
+  showGames();sync(true).then(()=>{if(games.isConnected)showGames()});
 }
 function rankList(){return el("ol",{class:"rank"},...ranking().map((r,i)=>el("li",{class:r[0]===me?"me":""},el("span",{},medal(i)),el("b",{},r[0]),el("span",{},fmt(r[1])))))}
 const PENY=["dir el poema dalt de la cadira","rentar els plats amb la barretina posada","cantar una nadala tot sol","servir els torrons a tothom","fer un brindis que rimi","imitar el tió fins que algú rigui"];
@@ -407,7 +439,7 @@ function results(){
 
 /* ---------- Cançó: síl·laba,temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ----------
    Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final llarg-curt-curt. */
-const VER=4,WEB=16; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
+const VER=4,WEB=17; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
 const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,69 *dal,2,67",
 "*po,1,64 sa,1,64 *rem_,1,67 el_,1,67 *porc_,1,69 en_,1,69 !sal,2,67",
 "*la_,1,64 ga,1,64 *lli,1,67 na_,.5,67 a_,.5,67 *la_,1,69 pas,1,69 *te,1,67 ra,1,67",
