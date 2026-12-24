@@ -212,8 +212,8 @@ function results(){
 }
 
 /* ---------- Cançó: síl·laba,temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ----------
-   Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final a tres temps. */
-const VER=3,WEB=4; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
+   Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final llarg-curt-curt. */
+const VER=4,WEB=5; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
 const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,69 *dal,2,67",
 "*po,1,64 sa,1,64 *rem_,1,67 el_,1,67 *porc_,1,69 en_,1,69 !sal,2,67",
 "*la_,1,64 ga,1,64 *lli,1,67 na_,.5,67 a_,.5,67 *la_,1,69 pas,1,69 *te,1,67 ra,1,67",
@@ -226,14 +226,15 @@ const V2=["*a,1,64 ra_,1,64 *pas,1,67 sen_,1,67 *bous_,1,69 i_,1,69 *va,1,67 que
 "*la_,1,64 gui,1,64 *neu_,1,67 els_,1,67 *ha_,1,69 tas,1,69 *tat,2,67",
 "*diu_,1,64 que_,1,64 *són_,1,67 un_,1,67 *poc_,1,69 sa,1,69 *lats,2,67",
 "*Ma,1,64 ri,1,64 *e,1,67 ta_,1,67 *po,1,69 sa-hi_,1,69 *su,1,67 cre,1,67",
-"*que_,1,65 se,1,65 *ran_,1,67 un_,1,65 *poc_,1,65 mi,1,67 !llors,2,72"];
-const V3=["*tor,1,72 *rons_,1,69 d'a,1,67 ve,1,65 *lla,1,69 na,1,67",
-"*tor,1,67 *rons_,1,67 de_,1,65 pi,1,65 !nyó,3,72",
-"!ca,1,72 ga_,1,74 ti,1,72 !ó,2,72",
-"*si_,1,67 *no_,.5,71 et_,.5,71 do,1,67 na,1,65 !ré,2,74",
-"*un_,1,67 *cop_,1,71 de_,1,74 bas,1,72 !tó,2,60"];
-/* h = segons per temps curt · m = compàs · o = primer temps dins del compàs */
-const ROUNDS=[[{h:.28,m:2,o:1,l:V1}],[{h:.245,m:2,o:0,l:V2}],[{h:.262,m:3,l:V3},{h:.225,m:3,l:V3}]];
+"*que_,1,64 se,1,64 *ran_,1,67 un_,1,67 *poc_,1,69 mi,1,69 !llors,2,67"];
+const V3=["tor,1,64 *rons_,2,67 *d'a,1,67 ve,1,67 *lla,2,67 *na,1,67",
+"tor,1,64 *rons_,2,67 *de_,1,67 pi,1,69 !nyó,4,67",
+"!ca,2,69 *ga_,1,72 ti,1,72 !ó,3,69",
+"si_,1,67 *no_,1,71 et_,1,64 *do,1,65 na,1,62 !ré,3,74",
+"un_,1,67 *cop_,2,72 *de_,1,74 bas,1,72 !tó,3,60"];
+const BASS=[48,48,41,43],BASS3=[48,48,48,43,48,41,48,48,41,41,41,41,43,43,43,43,48,43,48,48];
+/* h = segons per temps curt · o = primer acord · u = temps curts d'anacrusi */
+const ROUNDS=[[{h:.28,o:1,u:0,b:BASS,l:V1}],[{h:.245,o:0,u:0,b:BASS,l:V2}],[{h:.215,o:0,u:1,b:BASS3,l:V3},{h:.19,o:0,u:1,b:BASS3,l:V3}]];
 const TRAVEL=1.7;
 let G=null,ac=null,master=null;
 
@@ -250,10 +251,10 @@ function startGame(){
   master=ac.createDynamicsCompressor();master.connect(ac.destination);
   const notes=[],lines=[],rounds=[];let t=ac.currentTime+.6;
   ROUNDS.forEach((R,ri)=>{
-    const p=R[0].m*R[0].h;rounds.push({t,n:ri+1});
+    const p=2*R[0].h;rounds.push({t,n:ri+1});
     for(let i=0;i<4;i++)osc("square",i===3?1320:880,t+i*p,.07,.12);
-    t+=4*p-(R[0].m===3?R[0].h:0);
-    for(const{h,m,o,l}of R){
+    t+=4*p-R[0].u*R[0].h;
+    for(const{h,o,u:up,b:ch,l}of R){
       const t0=t;
       for(const L of l){
         const line={t,s:[]};
@@ -266,8 +267,7 @@ function startGame(){
         line.e=t;lines.push(line);
       }
       const N=Math.round((t-t0)/h);
-      if(m===2)for(let b=0;b*2<N;b++){const q=t0+b*2*h,k=b+o;osc("sine",130,q,.14,k%2?.45:.25,45);if(k%2===0)noise(q,.1,.22,1800);noise(q+h,.04,.1,7000);osc("triangle",hz([48,48,41,43][k%4]),q,.25,.2)}
-      else for(let b=0;1+b*3<N;b++){const q=t0+(1+b*3)*h;osc("sine",130,q,.14,.45,45);osc("triangle",hz(b===9?48:b%2?43:48),q,.4,.22);noise(q+h,.04,.1,7000);noise(q+2*h,.07,.16,1800)}
+      for(let b=0;up+b*2<N;b++){const q=t0+(up+b*2)*h,k=b+o;osc("sine",130,q,.14,k%2?.45:.25,45);if(k%2===0)noise(q,.1,.22,1800);noise(q+h,.04,.1,7000);osc("triangle",hz(ch[k%ch.length]),q,.25,.2)}
     }
     rounds[ri].e=t;t+=1.5;
   });
