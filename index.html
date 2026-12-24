@@ -78,8 +78,10 @@ button.danger{color:var(--redd)}button:disabled{opacity:.5}
 /* ---------- Partida: viatja dins l'enllaç (després del #) i es desa al mòbil ---------- */
 const MAXG=40,$=s=>document.querySelector(s),ui=$("#ui"),cv=$("#c"),g=cv.getContext("2d");
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+/* Nom de convidat: sense espais sobrers i cada paraula amb majúscula inicial */
+const pers=s=>clean(s).replace(/[^\s-]+/gu,w=>(w.length>2&&w===w.toLocaleUpperCase("ca")?w.toLocaleLowerCase("ca"):w).replace(/^[^\p{L}\p{N}]*\p{L}/u,c=>c.toLocaleUpperCase("ca")));
 const nom=s=>{const t=clean(s||"");return!t||t==="El Tió de la família"?"El Tió de Nadal":t};
-const clean=s=>String(s).replace(/[\u0000-\u001f*_~`]/g," ").replace(/\s+/g," ").trim().slice(0,20);
+const clean=s=>String(s).normalize("NFC").replace(/[\u0000-\u001f*_~`]/g," ").replace(/\s+/g," ").trim().slice(0,20);
 const key=s=>s.toLocaleLowerCase("ca"),fmt=n=>n.toLocaleString("ca-ES",{useGrouping:"always"});
 let party=null,me=null,draft=null;
 
@@ -88,7 +90,7 @@ function valid(o){
   const seen=new Set,gs=[],cur=o.v===VER;
   for(const r of o.g.slice(0,MAXG)){
     if(!Array.isArray(r))continue;
-    const n=clean(r[0]??"");if(!n||seen.has(key(n)))continue;seen.add(key(n));
+    const n=pers(r[0]??"");if(!n||seen.has(key(n)))continue;seen.add(key(n));
     const ok=cur&&Number.isFinite(r[1])&&r[1]>=0;
     gs.push([n,ok?Math.min(99999,Math.round(r[1])):null,ok?Math.max(0,Math.min(100,Math.round(+r[2]||0))):0]);
   }
@@ -137,7 +139,7 @@ function parse(d){
   const f=d.fields||{},num=x=>x?Number(x.integerValue??x.doubleValue??0):0;
   return{id:d.name.split("/").pop(),t:nom(f.t?.stringValue),v:num(f.v),creat:num(f.creat),darrer:Date.parse(f.darrer?.timestampValue)||0,
     gone:Object.values(f.g?.mapValue?.fields||{}).map(x=>x.mapValue?.fields||{}).filter(q=>q.d?.booleanValue).map(q=>key(clean(q.n?.stringValue||""))),
-    g:Object.values(f.g?.mapValue?.fields||{}).filter(x=>!x.mapValue?.fields?.d?.booleanValue).map(x=>{const q=x.mapValue?.fields||{};return{n:clean(q.n?.stringValue||""),s:q.s?num(q.s):null,p:num(q.p),j:num(q.j),sum:num(q.t),o:num(q.o),ot:num(q.ot),x:(q.x?.arrayValue?.values||[]).map(v=>v.stringValue).filter(v=>/^[a-z0-9]{5,20}$/.test(v)).slice(0,30)}}).filter(x=>x.n)};
+    g:Object.values(f.g?.mapValue?.fields||{}).filter(x=>!x.mapValue?.fields?.d?.booleanValue).map(x=>{const q=x.mapValue?.fields||{};return{n:pers(q.n?.stringValue||""),raw:q.n?.stringValue,s:q.s?num(q.s):null,p:num(q.p),j:num(q.j),sum:num(q.t),o:num(q.o),ot:num(q.ot),x:(q.x?.arrayValue?.values||[]).map(v=>v.stringValue).filter(v=>/^[a-z0-9]{5,20}$/.test(v)).slice(0,30)}}).filter(x=>x.n)};
 }
 async function sync(write,played){
   if(!party)return;const p=party,id=docId();
@@ -202,12 +204,12 @@ async function relink(ds){
     const best=l.reduce((a,{x})=>x.s!==null&&(a===null||x.s>a)?x.s:a,null),bp=Math.max(...l.map(({x})=>x.p)),most=l.reduce((a,b)=>b.x.j>a.x.j?b:a).x,mj=most.j,mt=most.sum;
     for(const{d,x}of l){
       const ids=l.length>1?l.map(q=>q.d.id).filter(i=>i!==d.id).sort().slice(0,30):[],k=fk(x.n),tr=[];
-      const nx=JSON.stringify(ids)!==JSON.stringify(x.x);
+      const nx=JSON.stringify(ids)!==JSON.stringify(x.x)||x.raw!==x.n;
       if(best!==null&&(x.s===null||x.s<best||x.p<bp))tr.push({fieldPath:`g.${k}.s`,maximum:int(best)},{fieldPath:`g.${k}.p`,maximum:int(bp)});
       if(!x.j&&mj)tr.push({fieldPath:`g.${k}.j`,increment:int(mj)},{fieldPath:`g.${k}.o`,increment:int(mj)},{fieldPath:`g.${k}.t`,increment:int(mt)},{fieldPath:`g.${k}.ot`,increment:int(mt)});
       if(!nx&&!tr.length)continue;
       const e=w.get(d)||{g:{},mask:[],tr:[{fieldPath:"darrer",setToServerValue:"REQUEST_TIME"}]};w.set(d,e);
-      e.tr.push(...tr);e.g[k]={mapValue:{fields:{x:{arrayValue:{values:ids.map(i=>({stringValue:i}))}}}}};e.mask.push(`g.${k}.x`);
+      e.tr.push(...tr);e.g[k]={mapValue:{fields:{n:{stringValue:x.n},x:{arrayValue:{values:ids.map(i=>({stringValue:i}))}}}}};e.mask.push(`g.${k}.n`,`g.${k}.x`);x.raw=x.n;
       x.x=ids;if(best!==null){x.s=best;x.p=bp}if(!x.j&&mj){x.j=x.o=mj;x.sum=x.ot=mt}
     }
   }
@@ -254,9 +256,9 @@ function detail(d,msg){
       d.g=d.g.filter(q=>q!==x);draw();toast(`${x.n} ja no hi és`);await fetchAll().then(relink).catch(()=>{});await refresh()}
     catch{toast("No s'ha pogut treure. Torna-ho a provar.")}};
   const refresh=async()=>{try{const q=parse(await req(DB+"/partides/"+d.id));if(!body.isConnected)return;d=q;draw()}catch(e){if(e.status===404&&body.isConnected){toast("Aquesta partida ja no existeix");panel()}}};
-  const name=el("input",{id:"add",placeholder:"Nom",autocomplete:"off",enterkeyhint:"done"}),send=el("button",{type:"submit"},"Afegeix");
+  const name=el("input",{id:"add",autocapitalize:"words",placeholder:"Nom",autocomplete:"off",enterkeyhint:"done"}),send=el("button",{type:"submit"},"Afegeix");
   const add=async e=>{e.preventDefault();err.hidden=true;const g=[];let dup=0;
-    for(const q of name.value.split(/[,;\n]/)){const n=clean(q);if(!n)continue;if([...d.g.map(x=>x.n),...g.map(x=>x[0])].some(x=>key(x)===key(n)))dup++;else if(d.g.length+g.length<MAXG)g.push([n,null,0])}
+    for(const q of name.value.split(/[,;\n]/)){const n=pers(q);if(!n)continue;if([...d.g.map(x=>x.n),...g.map(x=>x[0])].some(x=>key(x)===key(n)))dup++;else if(d.g.length+g.length<MAXG)g.push([n,null,0])}
     if(!g.length){err.textContent=dup?"Aquest nom ja hi és.":d.g.length>=MAXG?`Hi caben ${MAXG} convidats com a màxim.`:"Escriu un nom.";err.hidden=false;return}
     send.disabled=true;
     try{await push({t:d.t,g,back:true},d.id);name.value="";toast(g.length===1?`${g[0][0]} ja hi és`:`${g.length} convidats afegits`);await fetchAll().then(relink).catch(()=>{});await refresh()}
@@ -301,10 +303,10 @@ function home(){
 }
 function create(){
   const title=el("input",{id:"t",maxlength:20,placeholder:"Nadal a casa",autocomplete:"off",value:draft.t}),
-    name=el("input",{id:"n",placeholder:"Nom",autocomplete:"off",enterkeyhint:"done"}),
+    name=el("input",{id:"n",autocapitalize:"words",placeholder:"Nom",autocomplete:"off",enterkeyhint:"done"}),
     list=el("ul",{class:"chips"}),err=el("p",{class:"err",role:"alert",hidden:true});
   const draw=()=>list.replaceChildren(...draft.g.map((n,i)=>el("li",{},el("button",{type:"button","aria-label":"Treu "+n,onclick(){draft.g.splice(i,1);draw()}},n+" ✕"))));
-  const add=()=>{for(const p of name.value.split(/[,;\n]/)){const n=clean(p);if(n&&draft.g.length<MAXG&&!draft.g.some(x=>key(x)===key(n)))draft.g.push(n)}name.value="";err.hidden=true;draw()};
+  const add=()=>{for(const p of name.value.split(/[,;\n]/)){const n=pers(p);if(n&&draft.g.length<MAXG&&!draft.g.some(x=>key(x)===key(n)))draft.g.push(n)}name.value="";err.hidden=true;draw()};
   draw();
   show(el("h1",{},"Qui ve a taula?"),
     el("label",{for:"t"},"Nom de la partida"),title,
@@ -326,8 +328,8 @@ function join(){
   const opts=()=>[el("option",{value:""},"Tria el teu nom"),
     ...party.g.map(r=>el("option",{value:r[0]},r[0]+(r[1]!==null?` · ${fmt(r[1])} punts`:""))),
     party.g.length<MAXG?el("option",{value:NEW},"No hi soc, m'hi afegeixo"):null].filter(Boolean),sel=el("select",{id:"who"},...opts());
-  if(saved&&party.g.some(r=>r[0]===saved))sel.value=saved;
-  const inp=el("input",{maxlength:20,placeholder:"Escriu el teu nom","aria-label":"El teu nom",autocomplete:"off",hidden:true,style:"margin-top:8px"}),err=el("p",{class:"err",role:"alert",hidden:true});
+  const mine=saved&&party.g.find(r=>key(r[0])===key(saved));if(mine)sel.value=mine[0];
+  const inp=el("input",{maxlength:20,autocapitalize:"words",placeholder:"Escriu el teu nom","aria-label":"El teu nom",autocomplete:"off",hidden:true,style:"margin-top:8px"}),err=el("p",{class:"err",role:"alert",hidden:true});
   sel.addEventListener("change",()=>{err.hidden=true;inp.hidden=sel.value!==NEW;if(!inp.hidden)inp.focus()});
   const h=el("h1",{},party.t);
   show(h,
@@ -335,7 +337,7 @@ function join(){
     el("p",{style:"margin-top:16px"},"Toca la pantalla just quan cada bola arribi a l'anella. Encadena encerts per multiplicar els punts. Les daurades valen el doble i els cops en fals resten."),
     el("p",{class:"soft"},"Apuja el volum i treu el mode silenci."),
     btn("Juga",()=>{let n=sel.value;
-      if(n===NEW){n=clean(inp.value);if(n){const x=party.g.find(r=>key(r[0])===key(n));if(x)n=x[0];else party.g.push([n,null,0])}}
+      if(n===NEW){n=pers(inp.value);if(n){const x=party.g.find(r=>key(r[0])===key(n));if(x)n=x[0];else party.g.push([n,null,0])}}
       if(!n){err.textContent=sel.value===NEW?"Escriu el teu nom.":"Tria qui ets per començar.";err.hidden=false;return}
       me=n;store.set("tio-me:"+party.i,n);save();sync(true);startGame()},"main"),
     btn("Mira la classificació",board),
@@ -399,7 +401,7 @@ function results(){
 
 /* ---------- Cançó: síl·laba,temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ----------
    Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final llarg-curt-curt. */
-const VER=4,WEB=14; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
+const VER=4,WEB=15; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
 const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,69 *dal,2,67",
 "*po,1,64 sa,1,64 *rem_,1,67 el_,1,67 *porc_,1,69 en_,1,69 !sal,2,67",
 "*la_,1,64 ga,1,64 *lli,1,67 na_,.5,67 a_,.5,67 *la_,1,69 pas,1,69 *te,1,67 ra,1,67",
