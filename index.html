@@ -118,7 +118,9 @@ function merge(a,b){
 }
 const link=(p=party)=>location.href.split("#")[0].split("?")[0]+"?v="+WEB+"#p="+encode(p)+".t";
 function save(){merge(party,valid(store.get("tio:"+party.i)));store.set("tio:"+party.i,party);store.set("tio-last",party.i);try{history.replaceState(null,"",link())}catch{}}
-const ranking=()=>party.g.filter(r=>r[1]!==null).sort((a,b)=>b[1]-a[1]);
+/* Broma: qui es digui Pere val per 100. Només en mostrar els punts; els desats són els reals */
+const BONUS={pere:100},mul=n=>BONUS[key(clean(n||"")).split(" ")[0]]||1,shown=x=>({...x,s:x.s===null?null:x.s*mul(x.n),sum:(x.sum||0)*mul(x.n),ot:(x.ot||0)*mul(x.n)});
+const ranking=()=>party.g.filter(r=>r[1]!==null).map(r=>[r[0],r[1]*mul(r[0]),r[2]]).sort((a,b)=>b[1]-a[1]);
 const medal=i=>["🥇","🥈","🥉"][i]||i+1+".";
 
 /* ---------- Núvol (Firestore per REST): classificació en directe. Si falla, el joc continua amb l'enllaç ---------- */
@@ -266,7 +268,7 @@ async function panel(){
   catch(e){if(ui.firstChild===here)show(el("h1",{},"Tauler"),el("p",{class:"err",role:"alert"},e.status===403?"Aquest compte no té accés al tauler. Si ets l'organitzador, comprova que les regles de Firestore estiguin publicades.":"No s'han pogut carregar les partides."),btn("Torna-ho a provar",panel,"main"),btn("Tanca la sessió",()=>out(),"link"));return}
   if(ui.firstChild!==here)return;store.set("tio-admin",1);
   ds.sort((a,b)=>b.darrer-a.darrer);
-  const all=ds.flatMap(d=>d.g.map(x=>({...x,d}))),pl=all.filter(x=>x.s!==null),j=all.reduce((a,x)=>a+x.j-x.o,0),sum=all.reduce((a,x)=>a+x.sum-x.ot,0),top=pl.filter(x=>x.d.v===VER).sort((a,b)=>b.s-a.s)[0];
+  const all=ds.flatMap(d=>d.g.map(x=>({...shown(x),d}))),pl=all.filter(x=>x.s!==null),j=all.reduce((a,x)=>a+x.j-x.o,0),sum=all.reduce((a,x)=>a+x.sum-x.ot,0),top=pl.filter(x=>x.d.v===VER).sort((a,b)=>b.s-a.s)[0];
   const row=d=>{const n=d.g.filter(x=>x.s!==null).length;return el("button",{type:"button",class:"game",onclick:()=>detail(d)},...[d.t,el("small",{},`Han jugat ${n} de ${d.g.length} · ${ago(d.darrer)}`),
     ds.some(q=>q!==d&&key(q.t)===key(d.t))?el("small",{},`Nom repetit · creada el ${new Date(d.fet).toLocaleString("ca-ES",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} · ${d.g.slice(0,6).map(x=>x.n).join(", ")}${d.g.length>6?"…":""}`):null].filter(Boolean))};
   const dups=Object.values(ds.filter(d=>d.v===VER).reduce((a,d)=>((a[key(d.t)]??=[]).push(d),a),{})).filter(l=>l.length>1);
@@ -286,7 +288,7 @@ function detail(d,msg){
   const old=d.v!==VER,body=el("div"),h=el("h1",{}),err=el("p",{class:"err",role:"alert",hidden:true});
   const draw=()=>{h.textContent=d.t;
     chips.replaceChildren(...d.g.map(x=>el("li",{},old?x.n:el("button",{type:"button","aria-label":"Treu "+x.n,onclick:()=>remove(x)},x.n+" ✕"))));
-    const rk=d.g.filter(x=>x.s!==null).sort((a,b)=>b.s-a.s),miss=d.g.filter(x=>x.s===null).map(x=>x.n),j=d.g.reduce((a,x)=>a+x.j,0),sum=d.g.reduce((a,x)=>a+x.sum,0);
+    const vg=d.g.map(shown),rk=vg.filter(x=>x.s!==null).sort((a,b)=>b.s-a.s),miss=vg.filter(x=>x.s===null).map(x=>x.n),j=vg.reduce((a,x)=>a+x.j,0),sum=vg.reduce((a,x)=>a+x.sum,0);
     body.replaceChildren(
       el("div",{class:"stats"},st(`${rk.length} de ${d.g.length}`,"han jugat"),st(fmt(d.g.reduce((a,x)=>a+plays(x),0)),"cançons jugades"),st(j?fmt(Math.round(sum/j)):"–","punts de mitjana"),st(ago(d.darrer),"darrera activitat")),
       el("h2",{},"Classificació"),
@@ -296,7 +298,7 @@ function detail(d,msg){
   const chips=el("ul",{class:"chips"});
   const remove=async x=>{
     if(d.g.length<2)return toast("Hi ha d'haver almenys un convidat");
-    if(!confirm(x.s===null?`Vols treure ${x.n} de la partida?`:`Vols treure ${x.n} de la partida? També s'esborraran els seus ${fmt(x.s)} punts d'aquesta partida.`))return;
+    if(!confirm(x.s===null?`Vols treure ${x.n} de la partida?`:`Vols treure ${x.n} de la partida? També s'esborraran els seus ${fmt(shown(x).s)} punts d'aquesta partida.`))return;
     const k=fk(x.n);
     try{await req(DB+":commit",{method:"POST",body:JSON.stringify({writes:[{update:{name:DB+"/partides/"+d.id,fields:{g:{mapValue:{fields:{[k]:{mapValue:{fields:{n:{stringValue:x.n},d:{booleanValue:true}}}}}}}}},updateMask:{fieldPaths:["g."+k]},updateTransforms:[{fieldPath:"darrer",setToServerValue:"REQUEST_TIME"}],currentDocument:{exists:true}}]})},await token());
       const l=store.get("tio:"+d.id.replace(/v\d+$/,""));if(l?.g){l.g=l.g.filter(q=>key(q[0])!==key(x.n));store.set("tio:"+l.i,l)}
@@ -379,7 +381,7 @@ const ord=n=>n+(["","r","n","r","t"][n]||"è");
 function gamesOf(getName){
   const box=el("div"),open=new Set,docs=new Map;let turn=0;
   const draw=(n,list,wait)=>{
-    const rows=list.map(d=>{
+    const rows=list.map(q=>({...q,g:q.g.map(shown)})).map(d=>{
       const rk=d.g.filter(x=>x.s!==null).sort((a,b)=>b.s-a.s),x=d.g.find(q=>key(q.n)===key(n));if(!x)return null;
       const pos=y=>1+rk.filter(q=>q.s>y.s).length,miss=d.g.filter(q=>q.s===null).map(q=>q.n);
       const e=el("details",{class:"mine",open:open.has(d.id)},
@@ -406,7 +408,7 @@ function gamesOf(getName){
 function join(){
   const saved=store.get("tio-me:"+party.i),NEW="\u0001";
   const opts=()=>[el("option",{value:""},"Tria el teu nom"),
-    ...party.g.map(r=>el("option",{value:r[0]},r[0]+(r[1]!==null?` · ${fmt(r[1])} punts`:""))),
+    ...party.g.map(r=>el("option",{value:r[0]},r[0]+(r[1]!==null?` · ${fmt(r[1]*mul(r[0]))} punts`:""))),
     party.g.length<MAXG?el("option",{value:NEW},"No hi soc, m'hi afegeixo"):null].filter(Boolean),sel=el("select",{id:"who"},...opts());
   const mine=saved&&party.g.find(r=>key(r[0])===key(saved));if(mine)sel.value=mine[0];
   const inp=el("input",{maxlength:20,autocapitalize:"words",placeholder:"Escriu el teu nom","aria-label":"El teu nom",autocomplete:"off",hidden:true,style:"margin-top:8px"}),err=el("p",{class:"err",role:"alert",hidden:true});
@@ -469,8 +471,8 @@ function results(){
   const s=G.score,p=Math.round(100*G.q/G.hits.length),gi=GIFTS.find(x=>p>=x[0]);
   record();const best=G.prev;
   const[b,f]=party?liveRank():[null,null];
-  show(el("h1",{},me||"Assaig acabat"),el("div",{class:"big"},fmt(s)),
-    el("p",{class:"soft"},`${p}% de ritme, ${G.maxCombo} encerts seguits`+(best!==null&&best>=s?`. El teu rècord és ${fmt(best)}.`:best!==null?". Nou rècord!":"")),
+  show(el("h1",{},me||"Assaig acabat"),el("div",{class:"big"},fmt(s*mul(me))),
+    el("p",{class:"soft"},`${p}% de ritme, ${G.maxCombo} encerts seguits`+(best!==null&&best>=s?`. El teu rècord és ${fmt(best*mul(me))}.`:best!==null?". Nou rècord!":"")),
     el("div",{class:"gift"},el("i",{},gi[1]),el("p",{},`El tió t'ha cagat ${gi[2]}. ${gi[3]}`)),
     party?el("h2",{},"Classificació"):null,b,
     party?btn("Envia al grup de WhatsApp",shareScore,"wa"):null,
@@ -482,7 +484,7 @@ function results(){
 
 /* ---------- Cançó: síl·laba,temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ----------
    Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final llarg-curt-curt. */
-const VER=4,WEB=19; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
+const VER=4,WEB=20; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
 const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,69 *dal,2,67",
 "*po,1,64 sa,1,64 *rem_,1,67 el_,1,67 *porc_,1,69 en_,1,69 !sal,2,67",
 "*la_,1,64 ga,1,64 *lli,1,67 na_,.5,67 a_,.5,67 *la_,1,69 pas,1,69 *te,1,67 ra,1,67",
@@ -553,10 +555,10 @@ function tap(){
     const d=Math.abs(b.t-t),[w,p,q]=d<=.06?["Perfecte!",100,1]:d<=.11?["Molt bé!",60,.75]:["Uix, just!",30,.4];
     b.x=1;G.combo++;G.maxCombo=Math.max(G.maxCombo,G.combo);G.q+=q;
     const pts=p*mult()*(b.gold?2:1);G.score+=pts;G.squash=t;
-    G.fx.push({t,w,p:"+"+pts,c:b.gold?"#ffd36b":q===1?"#fff":"#cfe6d5",ok:1});
+    G.fx.push({t,w,p:"+"+fmt(pts*mul(me)),c:b.gold?"#ffd36b":q===1?"#fff":"#cfe6d5",ok:1});
     if(b.gold)poop(t,2);if(navigator.vibrate)navigator.vibrate(12);
   }else if(G.rounds.some(r=>t>r.t+1&&t<r.e)){
-    G.combo=0;const l=Math.min(20,G.score);G.score-=l;G.bad=t;G.fx.push({t,w:"Fora de temps",p:l?"−"+l:"",c:"#ffab9c"});
+    G.combo=0;const l=Math.min(20,G.score);G.score-=l;G.bad=t;G.fx.push({t,w:"Fora de temps",p:l?"−"+fmt(l*mul(me)):"",c:"#ffab9c"});
   }
 }
 const TOYS=["🎁","🍫","🍬","🥜","🍊","🧦","🧸","🍪"];
@@ -666,7 +668,8 @@ function frame(ms){
   G.fx=G.fx.filter(f=>t-f.t<.7);const f=G.fx[G.fx.length-1];if(f){const d=(t-f.t)/.7;g.globalAlpha=1-d*d;const lx=Math.max(8*u,cx-180*u);text(f.w,lx,ringY-14*u-d*20*u,21*u,f.c,"Lilita","left");if(f.p)text(f.p,lx,ringY+12*u-d*20*u,21*u,f.c,"Lilita","left");g.globalAlpha=1}
   // marcador
   const L=Math.max(14*u,cx-300),R=Math.min(W-14*u,cx+300);
-  text(fmt(G.score),L,top+6*u,34*u,"#fff","Lilita","left");if(me)text(me,L,top+34*u,15*u,"#f3dfae","Nunito","left",3);
+  const sc=fmt(G.score*mul(me));g.font=`400 ${34*u}px Lilita,sans-serif`;const room=cx-62-L-8,sz=34*u*Math.min(1,room/g.measureText(sc).width);
+  text(sc,L,top+6*u,sz,"#fff","Lilita","left");if(me)text(me,L,top+34*u,15*u,"#f3dfae","Nunito","left",3);
   if(G.combo>1){text("×"+mult(),R,top+6*u,34*u,"#ffd36b","Lilita","right");text(G.combo+" seguits",R,top+34*u,15*u,"#f3dfae","Nunito","right",3)}
   // lletra
   const ln=G.lines.find(l=>t<l.e);if(ln&&t>ln.t-1.2){const s=joinSyl(ln);let z=25*u;g.font=`400 ${z}px Lilita`;const w0=g.measureText(s.map(q=>q[0]).join("")).width;if(w0>W-28)z*=(W-28)/w0;g.font=`400 ${z}px Lilita`;let x=cx-Math.min(w0,W-28)/2;
