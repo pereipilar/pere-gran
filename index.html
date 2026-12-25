@@ -118,8 +118,8 @@ function merge(a,b){
 }
 const link=(p=party)=>location.href.split("#")[0].split("?")[0]+"?v="+WEB+"#p="+encode(p)+".t";
 function save(){merge(party,valid(store.get("tio:"+party.i)));store.set("tio:"+party.i,party);store.set("tio-last",party.i);try{history.replaceState(null,"",link())}catch{}}
-/* Broma: qui es digui Pere val per 100. Només en mostrar els punts; els desats són els reals */
-const BONUS={pere:100},mul=n=>BONUS[key(clean(n||"")).split(" ")[0]]||1,shown=x=>({...x,s:x.s===null?null:x.s*mul(x.n),sum:(x.sum||0)*mul(x.n),ot:(x.ot||0)*mul(x.n)});
+/* Broma: «Pere» i «Pere Gran» valen per 100 (el Pere Petit, no). Només en mostrar els punts; els desats són els reals */
+const BONUS={"pere":100,"pere gran":100},mul=n=>BONUS[key(clean(n||""))]||1,shown=x=>({...x,s:x.s===null?null:x.s*mul(x.n),sum:(x.sum||0)*mul(x.n),ot:(x.ot||0)*mul(x.n)});
 const ranking=()=>party.g.filter(r=>r[1]!==null).map(r=>[r[0],r[1]*mul(r[0]),r[2]]).sort((a,b)=>b[1]-a[1]);
 const medal=i=>["🥇","🥈","🥉"][i]||i+1+".";
 
@@ -484,7 +484,7 @@ function results(){
 
 /* ---------- Cançó: síl·laba,temps,nota MIDI · * = cop · ! = cop daurat · _ = final de paraula ----------
    Melodia i ritme trets de la gravació de casa (do major): mi-mi-sol-sol-la-la-sol i final llarg-curt-curt. */
-const VER=4,WEB=20; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
+const VER=4,WEB=21; /* VER: versió de la cançó (punts comparables) · WEB: evita còpies velles de la pàgina */
 const V1=["*A,1,67 ra_,1,67 *ve_,1,69 Na,1,69 *dal,2,67",
 "*po,1,64 sa,1,64 *rem_,1,67 el_,1,67 *porc_,1,69 en_,1,69 !sal,2,67",
 "*la_,1,64 ga,1,64 *lli,1,67 na_,.5,67 a_,.5,67 *la_,1,69 pas,1,69 *te,1,67 ra,1,67",
